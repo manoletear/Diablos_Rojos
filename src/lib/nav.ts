@@ -34,9 +34,9 @@ export const NAV: (NavItem | NavGroup)[] = [
     label: "Gestión",
     items: [
       { label: "Asistencias", href: "/dashboard/asistencias", roles: ["director", "admin", "entrenador"] },
+      { label: "Reporte de Asistencia", href: "/dashboard/asistencias/reporte", roles: ["director", "admin"] },
       { label: "Usuarios", href: "/dashboard/usuarios", roles: ["director", "admin"] },
-      // Reporte Asistencias y Dashboard Ejecutivo: sin pagina construida
-      // todavia (/dashboard/asistencias/reporte y /dashboard/ejecutivo
+      // Dashboard Ejecutivo: sin pagina construida todavia (/dashboard/ejecutivo
       // 404). Mismo criterio que Salud/Comunicacion abajo.
     ],
   },
