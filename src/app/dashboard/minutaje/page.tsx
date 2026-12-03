@@ -27,7 +27,7 @@ async function fetchTodasLasFilas(
   for (let offset = 0; ; offset += PAGINA) {
     const { data, error } = await supabase.from(tabla).select(columnas).range(offset, offset + PAGINA - 1);
     if (error || !data || data.length === 0) break;
-    filas.push(...(data as unknown as Record<string, unknown>[]));
+    filas.push(...(data as unknown[] as Record<string, unknown>[]));
     if (data.length < PAGINA) break;
   }
   return filas;
