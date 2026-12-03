@@ -1,110 +1,255 @@
 import { createClient } from "@/lib/supabase/server";
 
+// Hasta esta sesión, este modulo leía de minutaje_resumen/minutaje_categoria_resumen,
+// dos tablas llenadas a mano con scripts/import-minutaje.js desde un CSV externo
+// (de Telar). Esos números traían una inconsistencia real: "convocado_jornadas"
+// sumaba citaciones de TODAS las categorías por las que pasó el alumno en la
+// temporada, pero "jornadas_categoria" solo contaba las de su categoría actual —
+// un alumno que cambió de categoría podía salir "convocado 5 de 0 jornadas".
+// Confirmado en datos reales: 43 de 384 filas (11%) con ese patrón imposible.
+//
+// Ahora se calcula en vivo desde partidos/convocatorias/minutajes_partido/
+// asistencia reales, y "convocado"/"jugó" se cuenta SOLO contra partidos de la
+// categoría actual del alumno — las citaciones a otra categoría se muestran
+// aparte, nunca mezcladas en el mismo ratio.
+
+// PostgREST trunca en 1000 filas por defecto, sin avisar en el resultado —
+// para tablas que ya pasaron eso (convocatoria_jugadores: 4950 filas) hay
+// que paginar o se pierden filas en silencio, igual que el bug que se
+// vino a arreglar acá mismo.
+async function fetchTodasLasFilas(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  tabla: string,
+  columnas: string
+) {
+  const PAGINA = 1000;
+  const filas: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += PAGINA) {
+    const { data, error } = await supabase.from(tabla).select(columnas).range(offset, offset + PAGINA - 1);
+    if (error || !data || data.length === 0) break;
+    filas.push(...(data as unknown as Record<string, unknown>[]));
+    if (data.length < PAGINA) break;
+  }
+  return filas;
+}
+
+type EstadoAlumno = "matriculado" | "en_prueba" | "retirado";
+
+type AlumnoMin = {
+  id: string;
+  nombre: string;
+  apellido: string;
+  categoria_id: string | null;
+  estado: EstadoAlumno;
+};
+
 export default async function MinutajePage() {
   const supabase = await createClient();
 
-  const TEMPORADA_ACTUAL = "Temporada 2026";
+  const { data: temporada } = await supabase.from("temporadas").select("id, nombre").eq("activa", true).maybeSingle();
+  if (!temporada) {
+    return (
+      <div className="p-6">
+        <h1 className="text-2xl font-bold text-neutral-900">📊 Distribución de minutos</h1>
+        <div className="mt-6 rounded-xl border border-dashed border-neutral-300 bg-white p-8 text-center text-sm text-neutral-400">
+          Sin temporada activa configurada.
+        </div>
+      </div>
+    );
+  }
 
-  const { data: categoriasResumen } = await supabase
-    .from("minutaje_categoria_resumen")
-    .select("categoria_id, temporada, alumnos, jornadas, partidos, minutos_totales, citados_promedio_jornada, categorias(nombre)")
-    .eq("temporada", TEMPORADA_ACTUAL)
-    .order("categorias(nombre)");
+  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, { data: minutajesRaw }, { data: sesiones }, { data: asistenciasRaw }] =
+    await Promise.all([
+      supabase.from("categorias").select("id, nombre").order("nombre"),
+      supabase.from("alumnos").select("id, nombre, apellido, categoria_id, estado").in("estado", ["matriculado", "en_prueba"]),
+      supabase.from("partidos").select("id, categoria_id, estado").eq("temporada_id", temporada.id),
+      // convocatoria_jugadores ya pasó las 1000 filas (4950 hoy) — PostgREST
+      // trunca en 1000 por defecto sin avisar. Sin paginar esto, el minutaje
+      // vuelve a mostrar números equivocados (todo en 0 salvo el primer
+      // partido), el mismo tipo de bug que se vino a arreglar.
+      fetchTodasLasFilas(supabase, "convocatoria_jugadores", "alumno_id, convocatorias(partido_id)"),
+      supabase.from("minutajes_partido").select("alumno_id, partido_id, minutos_jugados"),
+      supabase.from("sesiones_entrenamiento").select("id").eq("temporada_id", temporada.id),
+      supabase.from("registros_asistencia").select("alumno_id, estado, sesion_id"),
+    ]);
 
-  const { data: alumnosResumen } = await supabase
-    .from("minutaje_resumen")
-    .select(
-      "categoria_id, estado, asistencia_pct, entrenamientos_presente, entrenamientos_registrados, convocatoria_pct, convocado_jornadas, jornadas_categoria, partidos_con_minutos, partidos_categoria, partidos_sin_entrar, minutaje_efectivo_pct, minutos_cat_propia, minutos_otras_cat, minutos_totales, minutos_ult5_jornadas, jornadas_ult5, alumnos(nombre, apellido)"
-    )
-    .eq("temporada", TEMPORADA_ACTUAL)
-    .order("minutos_totales", { ascending: false });
+  const alumnos = (alumnosRaw ?? []) as AlumnoMin[];
+  const partidoCategoria = new Map((partidos ?? []).map((p) => [p.id, p.categoria_id]));
+  const sesionIds = new Set((sesiones ?? []).map((s) => s.id));
+  const jornadasPorCategoria = new Map<string, number>();
+  for (const p of partidos ?? []) {
+    if (!p.categoria_id) continue;
+    jornadasPorCategoria.set(p.categoria_id, (jornadasPorCategoria.get(p.categoria_id) ?? 0) + 1);
+  }
 
-  const porCategoria = new Map<string, typeof alumnosResumen>();
-  for (const a of alumnosResumen ?? []) {
-    const key = a.categoria_id ?? "sin-categoria";
+  // convocatoria_jugadores no sabe de temporada directo -- se filtra por los
+  // partidos que sí pertenecen a esta temporada.
+  const convocatorias = (convocatoriasRaw ?? [])
+    .map((c) => {
+      const partidoId = (c.convocatorias as unknown as { partido_id: string } | null)?.partido_id;
+      return partidoId && partidoCategoria.has(partidoId) ? { alumno_id: c.alumno_id as string, partido_id: partidoId } : null;
+    })
+    .filter((c): c is { alumno_id: string; partido_id: string } => c !== null);
+
+  const minutajes = (minutajesRaw ?? []).filter((m) => partidoCategoria.has(m.partido_id));
+  const asistencias = (asistenciasRaw ?? []).filter((a) => sesionIds.has(a.sesion_id));
+
+  type Stats = {
+    alumno: AlumnoMin;
+    convocadoPropia: number;
+    convocadoOtras: number;
+    jornadasCategoria: number;
+    partidosConMinutosPropia: number;
+    partidosSinEntrar: number;
+    minutosCatPropia: number;
+    minutosOtrasCat: number;
+    entrenamientosPresente: number;
+    entrenamientosRegistrados: number;
+  };
+
+  const statsPorAlumno = new Map<string, Stats>();
+  for (const a of alumnos) {
+    statsPorAlumno.set(a.id, {
+      alumno: a,
+      convocadoPropia: 0,
+      convocadoOtras: 0,
+      jornadasCategoria: a.categoria_id ? jornadasPorCategoria.get(a.categoria_id) ?? 0 : 0,
+      partidosConMinutosPropia: 0,
+      partidosSinEntrar: 0,
+      minutosCatPropia: 0,
+      minutosOtrasCat: 0,
+      entrenamientosPresente: 0,
+      entrenamientosRegistrados: 0,
+    });
+  }
+
+  for (const c of convocatorias) {
+    const s = statsPorAlumno.get(c.alumno_id);
+    if (!s) continue;
+    const catPartido = partidoCategoria.get(c.partido_id);
+    if (catPartido && catPartido === s.alumno.categoria_id) s.convocadoPropia++;
+    else s.convocadoOtras++;
+  }
+
+  for (const m of minutajes) {
+    const s = statsPorAlumno.get(m.alumno_id);
+    if (!s) continue;
+    const catPartido = partidoCategoria.get(m.partido_id);
+    const minutos = m.minutos_jugados ?? 0;
+    const esPropia = catPartido === s.alumno.categoria_id;
+    if (esPropia) {
+      s.minutosCatPropia += minutos;
+      if (minutos > 0) s.partidosConMinutosPropia++;
+      else s.partidosSinEntrar++;
+    } else {
+      s.minutosOtrasCat += minutos;
+    }
+  }
+
+  for (const r of asistencias) {
+    const s = statsPorAlumno.get(r.alumno_id);
+    if (!s) continue;
+    s.entrenamientosRegistrados++;
+    if (r.estado === "presente" || r.estado === "tardanza") s.entrenamientosPresente++;
+  }
+
+  const porCategoria = new Map<string, Stats[]>();
+  for (const s of statsPorAlumno.values()) {
+    const key = s.alumno.categoria_id ?? "sin-categoria";
     if (!porCategoria.has(key)) porCategoria.set(key, []);
-    porCategoria.get(key)!.push(a);
+    porCategoria.get(key)!.push(s);
+  }
+  for (const lista of porCategoria.values()) {
+    lista.sort((a, b) => b.minutosCatPropia + b.minutosOtrasCat - (a.minutosCatPropia + a.minutosOtrasCat));
   }
 
   return (
     <div className="p-6">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-neutral-900">📊 Distribución de minutos</h1>
-      <p className="text-sm text-neutral-500">Minutos jugados por alumno dentro de su categoría, para apoyar decisiones de convocatoria.</p>
+      <p className="text-sm text-neutral-500">
+        Minutos jugados por alumno dentro de su categoría, para apoyar decisiones de convocatoria. Calculado en vivo desde
+        partidos, convocatorias y asistencia reales — citaciones a otra categoría se muestran aparte, nunca mezcladas en el
+        mismo porcentaje.
+      </p>
 
       <div className="mt-6 space-y-6">
-        {categoriasResumen?.map((cat) => {
-          const nombre = (cat.categorias as unknown as { nombre: string } | null)?.nombre ?? "—";
-          const alumnos = porCategoria.get(cat.categoria_id) ?? [];
+        {(categorias ?? [])
+          .filter((cat) => porCategoria.has(cat.id))
+          .map((cat) => {
+            const lista = porCategoria.get(cat.id) ?? [];
+            const jornadas = jornadasPorCategoria.get(cat.id) ?? 0;
+            const minutosTotales = lista.reduce((acc, s) => acc + s.minutosCatPropia, 0);
+            const citadosPromedio = jornadas > 0 ? Math.round((lista.reduce((acc, s) => acc + s.convocadoPropia, 0) / jornadas) * 10) / 10 : 0;
 
-          return (
-            <div key={cat.categoria_id} className="rounded-xl border border-neutral-200 bg-white p-5">
-              <div className="font-semibold text-neutral-900">{nombre}</div>
-              <div className="mt-1 flex flex-wrap gap-4 text-xs text-neutral-500">
-                <span>{cat.alumnos} alumnos</span>
-                <span>{cat.jornadas} jornadas</span>
-                <span>{cat.partidos} partidos</span>
-                <span>{cat.minutos_totales} min repartidos</span>
-                <span>{cat.citados_promedio_jornada} citados/jornada</span>
+            return (
+              <div key={cat.id} className="rounded-xl border border-neutral-200 bg-white p-5">
+                <div className="font-semibold text-neutral-900">{cat.nombre}</div>
+                <div className="mt-1 flex flex-wrap gap-4 text-xs text-neutral-500">
+                  <span>{lista.length} alumnos</span>
+                  <span>{jornadas} jornadas</span>
+                  <span>{minutosTotales} min repartidos</span>
+                  <span>{citadosPromedio} citados/jornada</span>
+                </div>
+
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full min-w-[950px] text-sm">
+                    <thead className="border-b border-neutral-200 text-left text-xs uppercase text-neutral-500">
+                      <tr>
+                        <th className="px-2 py-2">Alumno</th>
+                        <th className="px-2 py-2">Asistencia</th>
+                        <th className="px-2 py-2">Convocado</th>
+                        <th className="px-2 py-2">Entró</th>
+                        <th className="px-2 py-2">Sin entrar</th>
+                        <th className="px-2 py-2">Min. efectivo</th>
+                        <th className="px-2 py-2">Minutos</th>
+                        <th className="px-2 py-2">Otra categoría</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {lista.map((s) => {
+                        const asistenciaPct = s.entrenamientosRegistrados > 0 ? Math.round((s.entrenamientosPresente / s.entrenamientosRegistrados) * 100) : null;
+                        const convocatoriaPct = s.jornadasCategoria > 0 ? Math.round((s.convocadoPropia / s.jornadasCategoria) * 100) : null;
+                        const efectivoPct = s.jornadasCategoria > 0 ? Math.round((s.partidosConMinutosPropia / s.jornadasCategoria) * 100) : null;
+                        return (
+                          <tr key={s.alumno.id}>
+                            <td className="px-2 py-2 font-medium text-neutral-900">
+                              {s.alumno.nombre} {s.alumno.apellido}
+                              {s.alumno.estado === "en_prueba" && (
+                                <span className="ml-2 rounded bg-warning-bg px-1.5 py-0.5 text-xs text-warning">En prueba</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-neutral-600">
+                              {asistenciaPct !== null ? `${asistenciaPct}%` : "—"}
+                              <div className="text-xs text-neutral-400">{s.entrenamientosPresente} de {s.entrenamientosRegistrados}</div>
+                            </td>
+                            <td className="px-2 py-2 text-neutral-600">
+                              {convocatoriaPct !== null ? `${convocatoriaPct}%` : "—"}
+                              <div className="text-xs text-neutral-400">{s.convocadoPropia} de {s.jornadasCategoria}</div>
+                            </td>
+                            <td className="px-2 py-2 text-neutral-600">{s.partidosConMinutosPropia} de {s.jornadasCategoria}</td>
+                            <td className="px-2 py-2 text-neutral-600">{s.partidosSinEntrar}</td>
+                            <td className="px-2 py-2">
+                              {efectivoPct !== null ? (
+                                <span className={efectivoPct < 50 ? "text-warning" : "text-neutral-600"}>{efectivoPct}%</span>
+                              ) : "—"}
+                            </td>
+                            <td className="px-2 py-2 text-neutral-600">{s.minutosCatPropia}</td>
+                            <td className="px-2 py-2 text-neutral-500">
+                              {s.convocadoOtras > 0 || s.minutosOtrasCat > 0 ? `${s.convocadoOtras} citado(s) · ${s.minutosOtrasCat} min` : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
+            );
+          })}
 
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[900px] text-sm">
-                  <thead className="border-b border-neutral-200 text-left text-xs uppercase text-neutral-500">
-                    <tr>
-                      <th className="px-2 py-2">Alumno</th>
-                      <th className="px-2 py-2">Asistencia</th>
-                      <th className="px-2 py-2">Convocado</th>
-                      <th className="px-2 py-2">Entró</th>
-                      <th className="px-2 py-2">Sin entrar</th>
-                      <th className="px-2 py-2">Min. efectivo</th>
-                      <th className="px-2 py-2">Minutos</th>
-                      <th className="px-2 py-2">Últimas 5 jornadas</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {alumnos.map((a, i) => {
-                      const al = a.alumnos as unknown as { nombre: string; apellido: string } | null;
-                      return (
-                        <tr key={i}>
-                          <td className="px-2 py-2 font-medium text-neutral-900">
-                            {al?.nombre} {al?.apellido}
-                            {a.estado === "trial" && (
-                              <span className="ml-2 rounded bg-warning-bg px-1.5 py-0.5 text-xs text-warning">En prueba</span>
-                            )}
-                          </td>
-                          <td className="px-2 py-2 text-neutral-600">
-                            {a.asistencia_pct}%
-                            <div className="text-xs text-neutral-400">{a.entrenamientos_presente} de {a.entrenamientos_registrados}</div>
-                          </td>
-                          <td className="px-2 py-2 text-neutral-600">
-                            {a.convocatoria_pct}%
-                            <div className="text-xs text-neutral-400">{a.convocado_jornadas} de {a.jornadas_categoria}</div>
-                          </td>
-                          <td className="px-2 py-2 text-neutral-600">{a.partidos_con_minutos} de {a.partidos_categoria}</td>
-                          <td className="px-2 py-2 text-neutral-600">{a.partidos_sin_entrar}</td>
-                          <td className="px-2 py-2">
-                            {a.minutaje_efectivo_pct !== null ? (
-                              <span className={a.minutaje_efectivo_pct < 50 ? "text-warning" : "text-neutral-600"}>{a.minutaje_efectivo_pct}%</span>
-                            ) : "—"}
-                          </td>
-                          <td className="px-2 py-2 text-neutral-600">
-                            {a.minutos_totales}
-                            <div className="text-xs text-neutral-400">{a.minutos_cat_propia} propia + {a.minutos_otras_cat} otras</div>
-                          </td>
-                          <td className="px-2 py-2 text-neutral-600">{a.minutos_ult5_jornadas} en {a.jornadas_ult5} jornadas</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        })}
-
-        {(!categoriasResumen || categoriasResumen.length === 0) && (
+        {porCategoria.size === 0 && (
           <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-8 text-center text-sm text-neutral-400">
-            Sin datos de minutaje importados todavía.
+            Sin datos de minutaje para esta temporada todavía.
           </div>
         )}
       </div>
