@@ -1,5 +1,6 @@
 "use server";
 
+import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -91,7 +92,7 @@ function generarClaveAleatoria() {
   // el admin lee una vez y relaya a mano, no para memorizar.
   const alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   let clave = "";
-  for (let i = 0; i < 12; i++) clave += alfabeto[Math.floor(Math.random() * alfabeto.length)];
+  for (let i = 0; i < 12; i++) clave += alfabeto[randomInt(alfabeto.length)];
   return clave + "!";
 }
 
@@ -121,4 +122,42 @@ export async function generarClaveEmergencia(tabla: "entrenadores" | "apoderados
 
   revalidatePath("/dashboard/usuarios");
   return { ok: true, password };
+}
+
+type CrearStaffResultado = { ok: true; password: string; email: string } | { ok: false; error: string };
+
+// Hallazgo #10: antes un director nuevo había que crearlo a mano en la base.
+// Solo un director puede crear director/admin (admin no puede ascender a
+// nadie a director). Como el correo aún no es confiable sin SMTP propio, se
+// entrega una clave de un solo uso igual que la clave de emergencia.
+export async function crearStaff(formData: FormData): Promise<CrearStaffResultado> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: yo } = await supabase.from("profiles").select("rol").eq("id", user?.id ?? "").maybeSingle();
+  if (yo?.rol !== "director") return { ok: false, error: "Solo un director puede crear directores o administradores." };
+
+  const nombre = ((formData.get("nombre") as string) ?? "").trim();
+  const email = ((formData.get("email") as string) ?? "").trim().toLowerCase();
+  const rol = formData.get("rol") === "director" ? "director" : "admin";
+  if (!nombre || !email) return { ok: false, error: "Nombre y email son obligatorios." };
+
+  const admin = createAdminClient();
+  // No convertir en staff una cuenta existente de apoderado o profesor sin
+  // que se note: eso le daría acceso a todo a alguien por un error de tipeo.
+  const { data: existente } = await admin.from("profiles").select("rol").eq("email", email).maybeSingle();
+  if (existente) return { ok: false, error: `Ese email ya tiene una cuenta (${existente.rol}).` };
+
+  const password = generarClaveAleatoria();
+  try {
+    const { userId } = await provisionarUsuario({ email, nombre, rol, password });
+    const { error } = await admin.from("profiles").update({ rol, nombre }).eq("id", userId);
+    if (error) throw error;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Error desconocido" };
+  }
+
+  revalidatePath("/dashboard/usuarios");
+  return { ok: true, password, email };
 }

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invitarEntrenador, invitarApoderado } from "./actions";
 import ReenviarBoton from "./reenviar-boton";
 import ClaveEmergenciaBoton from "./clave-emergencia-boton";
+import CrearStaffForm from "./crear-staff-form";
 
 export default async function UsuariosPage({
   searchParams,
@@ -50,8 +51,8 @@ export default async function UsuariosPage({
     <div className="p-6">
       <h1 className="text-2xl font-bold text-neutral-900">Usuarios</h1>
       <p className="text-sm text-neutral-500">
-        Quién tiene cuenta y qué rol tiene. Director/admin se crean directo en la base de datos — profesores y
-        apoderados se invitan desde aquí.
+        Quién tiene cuenta y qué rol tiene. Profesores y apoderados se invitan desde aquí; directores y
+        administradores los crea un director.
       </p>
 
       {errorMsg && (
@@ -72,6 +73,7 @@ export default async function UsuariosPage({
           ))}
           {directoresYAdmins.length === 0 && <div className="text-neutral-400">Ninguno todavía.</div>}
         </div>
+        {profile?.rol === "director" && <CrearStaffForm />}
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
