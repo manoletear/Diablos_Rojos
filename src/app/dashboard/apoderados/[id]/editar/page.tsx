@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarApoderado, vincularAlumno } from "../../actions";
+import { actualizarApoderado, cambiarRelacion, vincularAlumno } from "../../actions";
+import { RELACIONES } from "@/lib/relacion";
 
 export default async function EditarApoderadoPage({
   params,
@@ -52,11 +53,28 @@ export default async function EditarApoderadoPage({
           {hijos && hijos.length > 0 ? (
             hijos.map((h, i) => {
               const al = h.alumnos as unknown as { id: string; nombre: string; apellido: string } | null;
+              if (!al) return null;
               return (
-                <div key={i} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-2 text-sm">
-                  <span>{al?.nombre} {al?.apellido}</span>
-                  <span className="text-xs text-neutral-500 capitalize">{h.relacion}{h.es_principal ? " · titular" : ""}</span>
-                </div>
+                <form
+                  key={i}
+                  action={cambiarRelacion.bind(null, id, al.id)}
+                  className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-3 py-2 text-sm"
+                >
+                  <span className="flex-1">
+                    {al.nombre} {al.apellido}
+                    {h.es_principal && <span className="ml-1 text-xs text-neutral-400">· titular</span>}
+                  </span>
+                  <select
+                    name="relacion"
+                    defaultValue={h.relacion}
+                    className={`rounded-md border px-2 py-1 text-xs ${h.relacion === "sin_dato" ? "border-warning text-warning" : "border-neutral-300"}`}
+                  >
+                    {RELACIONES.map((r) => (
+                      <option key={r.value} value={r.value}>{r.label}</option>
+                    ))}
+                  </select>
+                  <button type="submit" className="text-xs font-medium text-primary-600 hover:underline">Guardar</button>
+                </form>
               );
             })
           ) : (
@@ -72,11 +90,14 @@ export default async function EditarApoderadoPage({
               {alumnos?.map((a) => <option key={a.id} value={a.id}>{a.nombre} {a.apellido}</option>)}
             </select>
           </div>
-          <select name="relacion" className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
-            <option value="tutor">Tutor</option>
-            <option value="madre">Madre</option>
-            <option value="padre">Padre</option>
+          <select name="relacion" defaultValue="madre" className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
+            {RELACIONES.filter((r) => r.value !== "sin_dato").map((r) => (
+              <option key={r.value} value={r.value}>{r.label}</option>
+            ))}
           </select>
+          <label className="flex items-center gap-1 text-xs text-neutral-600">
+            <input type="checkbox" name="es_principal" /> Titular
+          </label>
           <button type="submit" className="rounded-md bg-dr-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-dr-neutral-800">
             Vincular
           </button>

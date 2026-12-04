@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { crearApoderado } from "../actions";
+import { RELACIONES } from "@/lib/relacion";
 
 export default async function NuevoApoderadoPage() {
   const supabase = await createClient();
@@ -31,11 +32,10 @@ export default async function NuevoApoderadoPage() {
             {alumnos?.map((a) => <option key={a.id} value={a.id}>{a.nombre} {a.apellido}</option>)}
           </select>
           <div className="mt-2 flex gap-3">
-            <select name="relacion" className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
-              <option value="tutor">Tutor</option>
-              <option value="madre">Madre</option>
-              <option value="padre">Padre</option>
-              <option value="otro">Otro</option>
+            <select name="relacion" defaultValue="madre" className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
+              {RELACIONES.filter((r) => r.value !== "sin_dato").map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
             </select>
             <label className="flex items-center gap-2 text-sm text-neutral-700">
               <input type="checkbox" name="es_principal" defaultChecked /> Es titular

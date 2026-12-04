@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { etiquetaRelacion } from "@/lib/relacion";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -46,7 +47,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
     { data: matriculasCategoria },
     { data: matriculasSede },
   ] = await Promise.all([
-    supabase.from("apoderado_alumno").select("parentesco, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
+    supabase.from("apoderado_alumno").select("relacion, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
     supabase
       .from("registros_asistencia")
       .select("estado, sesiones_entrenamiento(fecha, categorias(nombre))")
@@ -120,7 +121,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
               const ap = a.apoderados as unknown as { nombre: string; telefono: string | null; email: string | null } | null;
               return (
                 <div key={i} className="rounded-md bg-neutral-50 px-3 py-2">
-                  <div className="font-medium text-neutral-800">{ap?.nombre} <span className="text-xs font-normal text-neutral-400">({a.parentesco ?? "—"}{a.es_principal ? " · Principal" : ""})</span></div>
+                  <div className="font-medium text-neutral-800">{ap?.nombre} <span className="text-xs font-normal text-neutral-400">({etiquetaRelacion(a.relacion)}{a.es_principal ? " · Principal" : ""})</span></div>
                   <div className="text-xs text-neutral-500">{ap?.telefono ?? "—"} · {ap?.email ?? "—"}</div>
                 </div>
               );

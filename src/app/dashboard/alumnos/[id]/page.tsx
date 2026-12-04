@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { etiquetaRelacion } from "@/lib/relacion";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -46,7 +47,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
   ] = await Promise.all([
     supabase
       .from("apoderado_alumno")
-      .select("parentesco, es_principal, apoderados(nombre, telefono, email, direccion, contacto_emergencia, telefono_emergencia)")
+      .select("relacion, es_principal, apoderados(nombre, telefono, email, direccion, contacto_emergencia, telefono_emergencia)")
       .eq("alumno_id", id),
     // Toda la historia (no solo las últimas 10): el % y la racha de
     // ausencias tienen que salir del total real, como "7 de 7" en Telar.
@@ -204,7 +205,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
                   <div className="flex items-center gap-1.5 font-medium text-neutral-800">
                     {ap?.nombre}
                     <span className="text-xs font-normal text-neutral-400">
-                      ({a.parentesco ?? "—"}{a.es_principal ? " · Principal" : ""})
+                      ({etiquetaRelacion(a.relacion)}{a.es_principal ? " · Principal" : ""})
                     </span>
                     {ap?.telefono && (
                       <a
