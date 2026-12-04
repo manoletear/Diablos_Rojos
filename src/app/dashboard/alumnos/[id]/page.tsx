@@ -21,6 +21,9 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
   } = await supabase.auth.getUser();
   const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user?.id ?? "").maybeSingle();
   const puedeEditar = perfil?.rol === "director" || perfil?.rol === "admin" || perfil?.rol === "entrenador";
+  // Entrenador no tiene RLS sobre pagos: la tarjeta de deuda le saldría
+  // siempre en $0, engañoso. Se oculta en vez de mostrar un cero falso.
+  const veDeuda = perfil?.rol !== "entrenador";
 
   // RLS ya filtra: si no corresponde (ej. apoderado viendo un alumno que no
   // es suyo), esto vuelve null y cae en notFound().
@@ -32,17 +35,25 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
 
   if (!alumno) notFound();
 
-  const [{ data: apoderados }, { data: asistencias }, { data: mediciones }, { data: convocatorias }] = await Promise.all([
+  const [
+    { data: apoderados },
+    { data: asistenciasRaw },
+    { data: mediciones },
+    { data: convocatorias },
+    { data: ficha },
+    { data: pagosPendientes },
+    { data: minutajes },
+  ] = await Promise.all([
     supabase
       .from("apoderado_alumno")
       .select("parentesco, es_principal, apoderados(nombre, telefono, email, direccion, contacto_emergencia, telefono_emergencia)")
       .eq("alumno_id", id),
+    // Toda la historia (no solo las últimas 10): el % y la racha de
+    // ausencias tienen que salir del total real, como "7 de 7" en Telar.
     supabase
       .from("registros_asistencia")
       .select("estado, sesiones_entrenamiento(fecha)")
-      .eq("alumno_id", id)
-      .order("sesion_id", { ascending: false })
-      .limit(10),
+      .eq("alumno_id", id),
     supabase
       .from("mediciones_antropometricas")
       .select("id, fecha_medicion, peso_kg, talla_cm, imc")
@@ -53,10 +64,34 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
       .from("convocatoria_jugadores")
       .select("estado, convocatorias(partidos(rival, fecha_hora))")
       .eq("alumno_id", id),
+    supabase
+      .from("fichas_medicas")
+      .select("grupo_sanguineo, alergias, condiciones_medicas, seguro_escolar, nombre_seguro")
+      .eq("alumno_id", id)
+      .maybeSingle(),
+    supabase
+      .from("pagos")
+      .select("id, tipo, periodo, monto_total, monto_pagado, fecha_vencimiento")
+      .eq("alumno_id", id)
+      .neq("estado", "pagado")
+      .order("fecha_vencimiento"),
+    supabase.from("minutajes_partido").select("minutos_jugados").eq("alumno_id", id),
   ]);
 
-  const presentes = (asistencias ?? []).filter((r) => r.estado === "presente" || r.estado === "tardanza").length;
-  const pctAsistencia = (asistencias ?? []).length > 0 ? Math.round((presentes / (asistencias ?? []).length) * 100) : null;
+  const asistencias = (asistenciasRaw ?? [])
+    .map((r) => ({ estado: r.estado as string, fecha: (r.sesiones_entrenamiento as unknown as { fecha: string } | null)?.fecha ?? "" }))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const presentes = asistencias.filter((r) => r.estado === "presente" || r.estado === "tardanza").length;
+  const pctAsistencia = asistencias.length > 0 ? Math.round((presentes / asistencias.length) * 100) : null;
+  let rachaAusencias = 0;
+  for (const r of asistencias) {
+    if (r.estado !== "ausente") break;
+    rachaAusencias++;
+  }
+
+  const deuda = (pagosPendientes ?? []).reduce((acc, p) => acc + (Number(p.monto_total) - Number(p.monto_pagado ?? 0)), 0);
+  const minutosTotales = (minutajes ?? []).reduce((acc, m) => acc + (m.minutos_jugados ?? 0), 0);
+  const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 
   const convocatoriasOrdenadas = [...(convocatorias ?? [])]
     .sort((a, b) => {
@@ -84,18 +119,41 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
         )}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {(ficha?.alergias || ficha?.condiciones_medicas) && (
+        <div className="mt-4 rounded-xl border border-error bg-error-bg p-4 text-sm">
+          <div className="font-semibold text-error">⚠ Información médica</div>
+          {ficha?.alergias && <div className="mt-1 text-neutral-800"><span className="font-medium">Alergias:</span> {ficha.alergias}</div>}
+          {ficha?.condiciones_medicas && <div className="mt-1 text-neutral-800"><span className="font-medium">Condiciones:</span> {ficha.condiciones_medicas}</div>}
+        </div>
+      )}
+
+      {rachaAusencias >= 3 && (
+        <div className="mt-4 rounded-xl border border-warning bg-warning-bg p-4 text-sm text-warning">
+          Lleva {rachaAusencias} entrenamientos seguidos sin venir — riesgo de abandono, conviene contactar al apoderado.
+        </div>
+      )}
+
+      <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
           <div className="text-xs text-neutral-500">Asistencia</div>
           <div className="mt-1 text-2xl font-bold text-neutral-900">{pctAsistencia !== null ? `${pctAsistencia}%` : "—"}</div>
+          <div className="text-xs text-neutral-400">{presentes} de {asistencias.length} entrenamientos</div>
         </div>
+        <div className="rounded-xl border border-neutral-200 bg-white p-4">
+          <div className="text-xs text-neutral-500">Partidos</div>
+          <div className="mt-1 text-2xl font-bold text-neutral-900">{convocatorias?.length ?? 0}</div>
+          <div className="text-xs text-neutral-400">convocado · {minutosTotales} min jugados</div>
+        </div>
+        {veDeuda && (
+          <div className="rounded-xl border border-neutral-200 bg-white p-4">
+            <div className="text-xs text-neutral-500">Deuda</div>
+            <div className={`mt-1 text-2xl font-bold ${deuda > 0 ? "text-error" : "text-neutral-900"}`}>{clp(deuda)}</div>
+            <div className="text-xs text-neutral-400">{(pagosPendientes ?? []).length} cobro(s) pendiente(s)</div>
+          </div>
+        )}
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
           <div className="text-xs text-neutral-500">Estado</div>
           <div className="mt-1 text-2xl font-bold capitalize text-neutral-900">{alumno.estado.replace("_", " ")}</div>
-        </div>
-        <div className="rounded-xl border border-neutral-200 bg-white p-4">
-          <div className="text-xs text-neutral-500">Convocatorias</div>
-          <div className="mt-1 text-2xl font-bold text-neutral-900">{convocatorias?.length ?? 0}</div>
         </div>
       </div>
 
@@ -105,9 +163,30 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
           <div className="mt-3 space-y-1.5 text-sm">
             <div className="flex justify-between"><span className="text-neutral-500">Edad</span><span>{edad(alumno.fecha_nacimiento) ?? "—"} años</span></div>
             <div className="flex justify-between"><span className="text-neutral-500">Fecha de nacimiento</span><span>{alumno.fecha_nacimiento ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-500">Sexo</span><span>{alumno.sexo === "M" ? "Masculino" : alumno.sexo === "F" ? "Femenino" : "—"}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-500">RUT</span><span>{alumno.rut ?? "—"}</span></div>
             <div className="flex justify-between"><span className="text-neutral-500">Sede</span><span>{(alumno.sedes as unknown as { nombre: string } | null)?.nombre ?? "—"}</span></div>
             <div className="flex justify-between"><span className="text-neutral-500">Posición</span><span>{alumno.posicion ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-500">Grupo sanguíneo</span><span>{ficha?.grupo_sanguineo ?? "—"}</span></div>
+            <div className="flex justify-between">
+              <span className="text-neutral-500">Seguro</span>
+              <span>{[ficha?.nombre_seguro, ficha?.seguro_escolar ? "Seguro escolar" : null].filter(Boolean).join(" · ") || "—"}</span>
+            </div>
           </div>
+
+          {veDeuda && (pagosPendientes ?? []).length > 0 && (
+            <>
+              <div className="mt-4 border-t border-neutral-100 pt-4 font-semibold text-neutral-900">Cobros pendientes</div>
+              <div className="mt-3 space-y-1.5 text-sm">
+                {(pagosPendientes ?? []).map((p) => (
+                  <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex justify-between hover:underline">
+                    <span className="capitalize text-neutral-600">{p.tipo} {p.periodo ?? ""}{p.fecha_vencimiento ? ` · vence ${p.fecha_vencimiento}` : ""}</span>
+                    <span className="text-error">{clp(Number(p.monto_total) - Number(p.monto_pagado ?? 0))}</span>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="mt-4 border-t border-neutral-100 pt-4 font-semibold text-neutral-900">Apoderados</div>
           <div className="mt-3 space-y-2 text-sm">
@@ -157,16 +236,13 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
           <div className="rounded-xl border border-neutral-200 bg-white p-5">
             <div className="font-semibold text-neutral-900">Asistencias recientes</div>
             <div className="mt-3 space-y-1.5 text-sm">
-              {asistencias && asistencias.length > 0 ? (
-                asistencias.map((r, i) => {
-                  const sesion = r.sesiones_entrenamiento as unknown as { fecha: string } | null;
-                  return (
-                    <div key={i} className="flex justify-between">
-                      <span className="text-neutral-600">{sesion?.fecha ?? "—"}</span>
-                      <span className="capitalize text-neutral-500">{r.estado}</span>
-                    </div>
-                  );
-                })
+              {asistencias.length > 0 ? (
+                asistencias.slice(0, 10).map((r, i) => (
+                  <div key={i} className="flex justify-between">
+                    <span className="text-neutral-600">{r.fecha || "—"}</span>
+                    <span className={`capitalize ${r.estado === "ausente" ? "text-error" : "text-neutral-500"}`}>{r.estado}</span>
+                  </div>
+                ))
               ) : (
                 <div className="text-neutral-400">Sin registros todavía.</div>
               )}

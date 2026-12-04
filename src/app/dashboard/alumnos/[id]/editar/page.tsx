@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarAlumno, crearMedicion } from "../../actions";
+import { actualizarAlumno, crearMedicion, guardarFichaMedica } from "../../actions";
 import { AlumnoFormFields } from "@/components/alumno-form";
 
 export default async function EditarAlumnoPage({
@@ -11,7 +11,13 @@ export default async function EditarAlumnoPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: alumno }, { data: categorias }, { data: sedes }, { data: mediciones }] = await Promise.all([
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user?.id ?? "").maybeSingle();
+  const esStaff = perfil?.rol === "director" || perfil?.rol === "admin";
+
+  const [{ data: alumno }, { data: categorias }, { data: sedes }, { data: mediciones }, { data: ficha }] = await Promise.all([
     supabase.from("alumnos").select("*").eq("id", id).single(),
     supabase.from("categorias").select("id, nombre").order("nombre"),
     supabase.from("sedes").select("id, nombre").order("nombre"),
@@ -20,12 +26,18 @@ export default async function EditarAlumnoPage({
       .select("id, fecha_medicion, peso_kg, talla_cm, imc, notas")
       .eq("alumno_id", id)
       .order("fecha_medicion", { ascending: false }),
+    supabase
+      .from("fichas_medicas")
+      .select("grupo_sanguineo, alergias, condiciones_medicas, seguro_escolar, nombre_seguro")
+      .eq("alumno_id", id)
+      .maybeSingle(),
   ]);
 
   if (!alumno) notFound();
 
   const actualizarConId = actualizarAlumno.bind(null, id);
   const crearMedicionConId = crearMedicion.bind(null, id);
+  const guardarFichaConId = guardarFichaMedica.bind(null, id);
 
   return (
     <div className="p-6">
@@ -39,10 +51,48 @@ export default async function EditarAlumnoPage({
         </button>
       </form>
 
+      {esStaff && (
+        <form action={guardarFichaConId} className="mt-6 max-w-xl space-y-4 rounded-xl border border-neutral-200 bg-white p-6">
+          <div className="font-semibold text-neutral-900">Ficha médica</div>
+          <div className="flex gap-3">
+            <div className="w-40">
+              <label className="block text-sm font-medium text-neutral-700">Grupo sanguíneo</label>
+              <select name="grupo_sanguineo" defaultValue={ficha?.grupo_sanguineo ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm">
+                <option value="">Sin dato</option>
+                {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((g) => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex-1">
+              <label className="block text-sm font-medium text-neutral-700">Seguro / previsión</label>
+              <input name="nombre_seguro" defaultValue={ficha?.nombre_seguro ?? ""} placeholder="Fonasa, Isapre..." className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+              <label className="mt-2 flex items-center gap-2 text-sm text-neutral-600">
+                <input type="checkbox" name="seguro_escolar" defaultChecked={ficha?.seguro_escolar ?? false} />
+                Tiene seguro escolar
+              </label>
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-neutral-700">Alergias</label>
+            <textarea name="alergias" rows={2} defaultValue={ficha?.alergias ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-neutral-700">Condiciones médicas</label>
+            <textarea name="condiciones_medicas" rows={2} defaultValue={ficha?.condiciones_medicas ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+          </div>
+          <button type="submit" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
+            Guardar ficha médica
+          </button>
+        </form>
+      )}
+
       <div className="mt-6 max-w-xl rounded-xl border border-neutral-200 bg-white p-6">
         <div className="font-semibold text-neutral-900">Evaluaciones (mediciones antropométricas)</div>
         <p className="mt-1 text-xs text-neutral-400">
-          Percentil OMS no se calcula todavía — falta el dato de sexo en la ficha del alumno.
+          {alumno.sexo
+            ? "IMC se calcula solo. Percentil OMS pendiente de cargar las tablas de referencia OMS."
+            : "Falta el sexo del alumno (arriba) para poder calcular percentil OMS."}
         </p>
 
         <div className="mt-4 space-y-2">

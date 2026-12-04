@@ -10,6 +10,7 @@ function campos(formData: FormData) {
     apellido: formData.get("apellido") as string,
     rut: (formData.get("rut") as string) || null,
     fecha_nacimiento: (formData.get("fecha_nacimiento") as string) || null,
+    sexo: (formData.get("sexo") as string) || null,
     categoria_id: (formData.get("categoria_id") as string) || null,
     sede_id: (formData.get("sede_id") as string) || null,
     estado: formData.get("estado") as string,
@@ -48,24 +49,38 @@ export async function crearMedicion(alumnoId: string, formData: FormData) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const peso_kg = Number(formData.get("peso_kg"));
-  const talla_cm = Number(formData.get("talla_cm"));
-  // IMC = peso(kg) / talla(m)^2. Percentiles OMS quedan sin calcular: la
-  // tabla alumnos no tiene columna sexo todavia, y calcular_percentil_oms()
-  // la necesita — no se inventa un valor.
-  const talla_m = talla_cm / 100;
-  const imc = talla_m > 0 ? Math.round((peso_kg / (talla_m * talla_m)) * 100) / 100 : null;
-
+  // imc es columna GENERATED ALWAYS en Postgres: mandarla rompe el insert
+  // ("cannot insert a non-DEFAULT value into column imc") — por eso nunca se
+  // había podido guardar una medición.
   const { error } = await supabase.from("mediciones_antropometricas").insert({
     alumno_id: alumnoId,
     fecha_medicion: formData.get("fecha_medicion") as string,
-    peso_kg,
-    talla_cm,
-    imc,
+    peso_kg: Number(formData.get("peso_kg")),
+    talla_cm: Number(formData.get("talla_cm")),
     notas: (formData.get("notas") as string) || null,
     medido_por: user?.id ?? null,
   });
   if (error) throw new Error(error.message);
 
+  revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
+}
+
+export async function guardarFichaMedica(alumnoId: string, formData: FormData) {
+  const supabase = await createClient();
+  const texto = (k: string) => ((formData.get(k) as string) ?? "").trim() || null;
+  const { error } = await supabase.from("fichas_medicas").upsert(
+    {
+      alumno_id: alumnoId,
+      grupo_sanguineo: texto("grupo_sanguineo"),
+      alergias: texto("alergias"),
+      condiciones_medicas: texto("condiciones_medicas"),
+      seguro_escolar: formData.get("seguro_escolar") === "on",
+      nombre_seguro: texto("nombre_seguro"),
+    },
+    { onConflict: "alumno_id" }
+  );
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/dashboard/alumnos/${alumnoId}`);
   revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
 }

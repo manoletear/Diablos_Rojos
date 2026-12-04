@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -80,8 +81,12 @@ export default async function ReporteAsistenciaPage() {
 
   type StatsSesion = { fecha: string; categoria_id: string | null; presente: number; tardanza: number; total: number };
   const porSesion = new Map<string, StatsSesion>();
+  const historialPorAlumno = new Map<string, { fecha: string; estado: EstadoAsistencia }[]>();
 
   for (const r of asistencias) {
+    const fechaSesion = sesionInfo.get(r.sesion_id)?.fecha ?? "";
+    if (!historialPorAlumno.has(r.alumno_id)) historialPorAlumno.set(r.alumno_id, []);
+    historialPorAlumno.get(r.alumno_id)!.push({ fecha: fechaSesion, estado: r.estado });
     const s = porAlumno.get(r.alumno_id);
     if (s) {
       s[r.estado]++;
@@ -109,7 +114,25 @@ export default async function ReporteAsistenciaPage() {
     lista.sort((a, b) => (a.presente + a.tardanza) / a.total - (b.presente + b.tardanza) / b.total);
   }
 
-  const sesionesOrdenadas = [...porSesion.values()].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 15);
+  // "Justificada" corta la racha: el apoderado avisó, no es abandono.
+  const enRiesgo: { alumno: Alumno; racha: number; ultimaAsistencia: string | null }[] = [];
+  for (const [alumnoId, historial] of historialPorAlumno) {
+    const alumno = porAlumno.get(alumnoId)?.alumno;
+    if (!alumno) continue;
+    historial.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    let racha = 0;
+    for (const h of historial) {
+      if (h.estado !== "ausente") break;
+      racha++;
+    }
+    if (racha >= 3) {
+      const ultima = historial.find((h) => h.estado === "presente" || h.estado === "tardanza");
+      enRiesgo.push({ alumno, racha, ultimaAsistencia: ultima?.fecha ?? null });
+    }
+  }
+  enRiesgo.sort((a, b) => b.racha - a.racha);
+
+  const sesionesOrdenadas =[...porSesion.values()].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 15);
   const categoriaNombre = new Map((categorias ?? []).map((c) => [c.id, c.nombre]));
 
   return (
@@ -119,6 +142,41 @@ export default async function ReporteAsistenciaPage() {
         Asistencia a entrenamientos de la temporada {temporada.nombre}, por alumno y por categoría. Ordenado del peor % de
         asistencia al mejor, para detectar inasistencia crónica.
       </p>
+
+      {enRiesgo.length > 0 && (
+        <div className="mt-6 rounded-xl border border-warning bg-warning-bg p-5">
+          <div className="font-semibold text-warning">
+            ⚠ {enRiesgo.length} alumno(s) con 3 o más entrenamientos seguidos sin venir
+          </div>
+          <p className="text-xs text-neutral-600">Riesgo de abandono — conviene contactar al apoderado.</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[500px] text-sm">
+              <thead className="text-left text-xs uppercase text-neutral-500">
+                <tr>
+                  <th className="px-2 py-1">Alumno</th>
+                  <th className="px-2 py-1">Categoría</th>
+                  <th className="px-2 py-1">Ausencias seguidas</th>
+                  <th className="px-2 py-1">Última vez que vino</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enRiesgo.map((r) => (
+                  <tr key={r.alumno.id}>
+                    <td className="px-2 py-1 font-medium text-neutral-900">
+                      <Link href={`/dashboard/alumnos/${r.alumno.id}`} className="hover:underline">
+                        {r.alumno.nombre} {r.alumno.apellido}
+                      </Link>
+                    </td>
+                    <td className="px-2 py-1 text-neutral-600">{r.alumno.categoria_id ? categoriaNombre.get(r.alumno.categoria_id) ?? "—" : "—"}</td>
+                    <td className="px-2 py-1 font-medium text-warning">{r.racha}</td>
+                    <td className="px-2 py-1 text-neutral-600">{r.ultimaAsistencia ?? "Nunca en la temporada"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="mt-6 space-y-6">
         {(categorias ?? [])

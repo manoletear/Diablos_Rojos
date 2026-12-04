@@ -13,6 +13,7 @@ export function AlumnoFormFields({
     apellido?: string;
     rut?: string | null;
     fecha_nacimiento?: string | null;
+    sexo?: string | null;
     categoria_id?: string | null;
     sede_id?: string | null;
     estado?: string;
@@ -41,6 +42,14 @@ export function AlumnoFormFields({
         <div className="flex-1">
           <label className="block text-sm font-medium text-neutral-700">Fecha de nacimiento</label>
           <input type="date" name="fecha_nacimiento" defaultValue={d.fecha_nacimiento ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+        </div>
+        <div className="w-32">
+          <label className="block text-sm font-medium text-neutral-700">Sexo</label>
+          <select name="sexo" defaultValue={d.sexo ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm">
+            <option value="">Sin dato</option>
+            <option value="M">Masculino</option>
+            <option value="F">Femenino</option>
+          </select>
         </div>
       </div>
       <div className="flex gap-3">
