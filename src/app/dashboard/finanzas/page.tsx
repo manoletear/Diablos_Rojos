@@ -1,15 +1,9 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
+import { TIPOS_PAGO, conceptoPago, money } from "@/lib/pagos";
 
 const PAGE_SIZE = 50;
-
-function money(n: number) {
-  return new Intl.NumberFormat("es-CL", {
-    style: "currency",
-    currency: "CLP",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
 
 const ESTADO_STYLE: Record<string, string> = {
   pendiente: "bg-warning-bg text-warning",
@@ -36,6 +30,11 @@ export default async function FinanzasPage({
   const offset = (page - 1) * PAGE_SIZE;
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user?.id ?? "").maybeSingle();
+  const esStaff = perfil?.rol === "director" || perfil?.rol === "admin";
 
   const [{ data: categorias }, { data: periodosRaw }] = await Promise.all([
     supabase.from("categorias").select("id, nombre").order("nombre"),
@@ -51,27 +50,32 @@ export default async function FinanzasPage({
 
   let query = supabase
     .from("pagos")
-    .select("id, tipo, periodo, monto_total, monto_pagado, estado, fecha_vencimiento, fecha_registro, alumnos(nombre, apellido)", { count: "exact" })
+    .select("id, tipo, periodo, descripcion, monto_total, monto_pagado, descuento_motivo, estado, fecha_vencimiento, fecha_registro, alumnos!inner(nombre, apellido)", { count: "exact" })
     .order("fecha_registro", { ascending: false })
     .range(offset, offset + PAGE_SIZE - 1);
 
   if (sp.periodo) query = query.eq("periodo", sp.periodo);
   if (sp.tipo) query = query.eq("tipo", sp.tipo);
   if (sp.estado) query = query.eq("estado", sp.estado);
+  // Búsqueda en la base, antes de paginar: antes filtraba en memoria solo
+  // los 50 cobros de la página visible.
+  if (sp.q) {
+    const t = sp.q.replace(/[,()]/g, " ");
+    query = query.or(`nombre.ilike.%${t}%,apellido.ilike.%${t}%`, { referencedTable: "alumnos" });
+  }
   if (alumnoIdsPorCategoria) query = query.in("alumno_id", alumnoIdsPorCategoria.length > 0 ? alumnoIdsPorCategoria : ["00000000-0000-0000-0000-000000000000"]);
 
-  const { data: pagosRaw, count, error } = await query;
+  const { data: pagos, count, error } = await query;
 
-  const pagos = sp.q
-    ? (pagosRaw ?? []).filter((p) => {
-        const al = p.alumnos as unknown as { nombre: string; apellido: string } | null;
-        return `${al?.nombre} ${al?.apellido}`.toLowerCase().includes(sp.q!.toLowerCase());
-      })
-    : pagosRaw;
+  // Paginado: con más de 1000 cobros PostgREST truncaría y los totales
+  // saldrían mal sin aviso.
+  const resumenRaw = await fetchTodasLasFilas<{ estado: string; monto_total: number; monto_pagado: number }>(
+    supabase,
+    "pagos",
+    "estado, monto_total, monto_pagado"
+  );
 
-  const { data: resumenRaw } = await supabase.from("pagos").select("estado, monto_total, monto_pagado");
-
-  const resumen = (resumenRaw ?? []).reduce(
+  const resumen = resumenRaw.reduce(
     (acc, p) => {
       acc[p.estado] = (acc[p.estado] ?? 0) + 1;
       acc.totalGenerado += Number(p.monto_total);
@@ -103,9 +107,19 @@ export default async function FinanzasPage({
           <h1 className="text-2xl font-bold text-neutral-900">Finanzas</h1>
           <p className="text-sm text-neutral-500">Gestión de cuotas y pagos</p>
         </div>
-        <Link href="/dashboard/finanzas/nuevo" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
-          + Nuevo Pago
-        </Link>
+        {esStaff && (
+          <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard/finanzas/familias" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              Cobro por familia
+            </Link>
+            <Link href="/dashboard/finanzas/generar" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              Generar mensualidades
+            </Link>
+            <Link href="/dashboard/finanzas/nuevo" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
+              + Nuevo cobro
+            </Link>
+          </div>
+        )}
       </div>
 
       {error && <div className="mt-4 rounded-md bg-error-bg px-3 py-2 text-sm text-error">{error.message}</div>}
@@ -149,15 +163,16 @@ export default async function FinanzasPage({
         </select>
         <select name="tipo" defaultValue={sp.tipo ?? ""} className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
           <option value="">Todos los tipos</option>
-          <option value="matricula">Matrícula</option>
-          <option value="mensualidad">Mensualidad</option>
+          {TIPOS_PAGO.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
         <button type="submit" className="rounded-md bg-dr-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-dr-neutral-800">
           Filtrar
         </button>
-        <a href="/dashboard/finanzas" className="rounded-md border border-neutral-300 px-4 py-2 text-sm text-neutral-600 hover:bg-neutral-50">
-          Exportar CSV
-        </a>
+        {esStaff && (
+          <a href={`/dashboard/finanzas/csv?${new URLSearchParams(Object.entries({ categoria: sp.categoria, periodo: sp.periodo, tipo: sp.tipo, estado: sp.estado }).filter(([, v]) => v) as [string, string][]).toString()}`} className="rounded-md border border-neutral-300 px-4 py-2 text-sm text-neutral-600 hover:bg-neutral-50">
+            Exportar CSV
+          </a>
+        )}
       </form>
 
       <div className="mt-4 overflow-hidden rounded-xl border border-neutral-200 bg-white">
@@ -184,7 +199,8 @@ export default async function FinanzasPage({
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-neutral-600">
-                      {p.tipo === "matricula" ? "Matrícula de temporada" : `Mensualidad ${p.periodo}`}
+                      {conceptoPago(p)}
+                      {p.descuento_motivo && <div className="text-xs text-neutral-400">Desc.: {p.descuento_motivo}</div>}
                     </td>
                     <td className="px-4 py-3 text-neutral-600">{money(Number(p.monto_total))}</td>
                     <td className="px-4 py-3 text-neutral-600">{money(Number(p.monto_pagado))}</td>

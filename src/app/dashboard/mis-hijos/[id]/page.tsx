@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
+import { conceptoPago } from "@/lib/pagos";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -54,7 +55,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
       .eq("alumno_id", id)
       .order("sesion_id", { ascending: false })
       .limit(10),
-    supabase.from("pagos").select("id, tipo, periodo, monto_total, monto_pagado, estado, fecha_vencimiento").eq("alumno_id", id).order("fecha_vencimiento", { ascending: false }),
+    supabase.from("pagos").select("id, tipo, periodo, descripcion, monto_total, monto_pagado, estado, fecha_vencimiento").eq("alumno_id", id).order("fecha_vencimiento", { ascending: false }),
     supabase
       .from("convocatoria_jugadores")
       .select("convocatoria_id, estado, convocatorias(partidos(rival, fecha_hora))")
@@ -155,7 +156,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
               {pagos && pagos.length > 0 ? (
                 pagos.map((p) => (
                   <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-2 text-sm hover:bg-neutral-100">
-                    <span>{p.tipo === "matricula" ? "Matrícula" : p.periodo ?? p.tipo}</span>
+                    <span>{conceptoPago(p)}</span>
                     <span className="flex items-center gap-2">
                       {money(Number(p.monto_total))}
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[p.estado]}`}>{p.estado}</span>

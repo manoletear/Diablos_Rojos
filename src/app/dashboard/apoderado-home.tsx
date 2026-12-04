@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ConfirmarConvocatoria } from "@/components/confirmar-convocatoria";
+import { conceptoPago } from "@/lib/pagos";
 
 function money(n: number) {
   return new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(n);
@@ -46,7 +47,7 @@ export async function ApoderadoHome({ userId }: { userId: string }) {
 
   const [{ data: pagos }, { data: proximosPartidos }, { data: asistenciaReciente }, { data: convocatoriasPendientes }] = await Promise.all([
     alumnoIds.length > 0
-      ? supabase.from("pagos").select("id, alumno_id, tipo, periodo, monto_total, monto_pagado, estado, fecha_vencimiento").in("alumno_id", alumnoIds).neq("estado", "pagado").order("fecha_vencimiento", { ascending: true })
+      ? supabase.from("pagos").select("id, alumno_id, tipo, periodo, descripcion, monto_total, monto_pagado, estado, fecha_vencimiento").in("alumno_id", alumnoIds).neq("estado", "pagado").order("fecha_vencimiento", { ascending: true })
       : Promise.resolve({ data: [] }),
     categoriaIds.length > 0
       ? supabase.from("partidos").select("id, rival, fecha_hora, categoria_id, categorias(nombre)").in("categoria_id", categoriaIds).gte("fecha_hora", new Date().toISOString()).order("fecha_hora", { ascending: true }).limit(5)
@@ -126,7 +127,7 @@ export async function ApoderadoHome({ userId }: { userId: string }) {
               pagos.map((p) => (
                 <div key={p.id} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-2 text-sm">
                   <div>
-                    <div className="font-medium text-neutral-800">{p.tipo === "matricula" ? "Matrícula" : p.periodo ?? p.tipo}</div>
+                    <div className="font-medium text-neutral-800">{conceptoPago(p)}</div>
                     <div className="text-xs text-neutral-400">Vence {p.fecha_vencimiento ?? "—"}</div>
                   </div>
                   <div className="text-right">

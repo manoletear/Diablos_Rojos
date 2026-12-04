@@ -1,10 +1,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { registrarAbono } from "../actions";
-
-function money(n: number) {
-  return new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(n);
-}
+import { aplicarDescuento, registrarAbono } from "../actions";
+import { conceptoPago, money } from "@/lib/pagos";
 
 export default async function DetallePagoPage({
   params,
@@ -33,12 +30,19 @@ export default async function DetallePagoPage({
   if (!pago) notFound();
   const alumno = pago.alumnos as unknown as { nombre: string; apellido: string } | null;
   const registrarConId = registrarAbono.bind(null, id);
+  const descuentoConId = aplicarDescuento.bind(null, id);
   const saldo = Number(pago.monto_total) - Number(pago.monto_pagado);
 
   return (
     <div className="p-6">
       <h1 className="text-2xl font-bold text-neutral-900">Pago — {alumno?.nombre} {alumno?.apellido}</h1>
-      <p className="text-sm text-neutral-500">{pago.tipo === "matricula" ? "Matrícula" : pago.periodo ?? pago.tipo}</p>
+      <p className="text-sm text-neutral-500">{conceptoPago(pago)}{pago.fecha_vencimiento ? ` · vence ${pago.fecha_vencimiento}` : ""}</p>
+      {Number(pago.descuento_monto ?? 0) > 0 && (
+        <p className="mt-1 text-sm text-neutral-600">
+          Descuento aplicado: {money(Number(pago.descuento_monto))}
+          {pago.descuento_motivo ? ` — ${pago.descuento_motivo}` : ""}
+        </p>
+      )}
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
@@ -84,6 +88,21 @@ export default async function DetallePagoPage({
             </select>
             <button type="submit" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
               Registrar Abono
+            </button>
+          </form>
+        )}
+        {saldo > 0 && puedeRegistrarAbono && (
+          <form action={descuentoConId} className="mt-3 flex flex-wrap items-end gap-2 border-t border-neutral-100 pt-3">
+            <div className="w-36">
+              <label className="block text-xs font-medium text-neutral-600">Descuento ($)</label>
+              <input type="number" name="monto" required min={1} max={saldo} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-neutral-600">Motivo (obligatorio)</label>
+              <input name="motivo" required placeholder="Hermano, beca, acuerdo con la familia..." className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+            <button type="submit" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              Aplicar descuento
             </button>
           </form>
         )}

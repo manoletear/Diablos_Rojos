@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
+import { datoMedicoReal } from "@/lib/ficha-medica";
+import { conceptoPago } from "@/lib/pagos";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -72,7 +74,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
       .maybeSingle(),
     supabase
       .from("pagos")
-      .select("id, tipo, periodo, monto_total, monto_pagado, fecha_vencimiento")
+      .select("id, tipo, periodo, descripcion, monto_total, monto_pagado, fecha_vencimiento")
       .eq("alumno_id", id)
       .neq("estado", "pagado")
       .order("fecha_vencimiento"),
@@ -89,6 +91,9 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
     if (r.estado !== "ausente") break;
     rachaAusencias++;
   }
+
+  const alergias = datoMedicoReal(ficha?.alergias);
+  const condiciones = datoMedicoReal(ficha?.condiciones_medicas);
 
   const deuda = (pagosPendientes ?? []).reduce((acc, p) => acc + (Number(p.monto_total) - Number(p.monto_pagado ?? 0)), 0);
   const minutosTotales = (minutajes ?? []).reduce((acc, m) => acc + (m.minutos_jugados ?? 0), 0);
@@ -120,11 +125,11 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
         )}
       </div>
 
-      {(ficha?.alergias || ficha?.condiciones_medicas) && (
+      {(alergias || condiciones) && (
         <div className="mt-4 rounded-xl border border-error bg-error-bg p-4 text-sm">
           <div className="font-semibold text-error">⚠ Información médica</div>
-          {ficha?.alergias && <div className="mt-1 text-neutral-800"><span className="font-medium">Alergias:</span> {ficha.alergias}</div>}
-          {ficha?.condiciones_medicas && <div className="mt-1 text-neutral-800"><span className="font-medium">Condiciones:</span> {ficha.condiciones_medicas}</div>}
+          {alergias && <div className="mt-1 text-neutral-800"><span className="font-medium">Alergias:</span> {alergias}</div>}
+          {condiciones && <div className="mt-1 text-neutral-800"><span className="font-medium">Condiciones:</span> {condiciones}</div>}
         </div>
       )}
 
@@ -181,7 +186,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
               <div className="mt-3 space-y-1.5 text-sm">
                 {(pagosPendientes ?? []).map((p) => (
                   <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex justify-between hover:underline">
-                    <span className="capitalize text-neutral-600">{p.tipo} {p.periodo ?? ""}{p.fecha_vencimiento ? ` · vence ${p.fecha_vencimiento}` : ""}</span>
+                    <span className="text-neutral-600">{conceptoPago(p)}{p.fecha_vencimiento ? ` · vence ${p.fecha_vencimiento}` : ""}</span>
                     <span className="text-error">{clp(Number(p.monto_total) - Number(p.monto_pagado ?? 0))}</span>
                   </Link>
                 ))}

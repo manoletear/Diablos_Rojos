@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { datoMedicoReal } from "@/lib/ficha-medica";
 
 const PAGE_SIZE = 50;
 
@@ -78,11 +79,16 @@ export default async function AlumnosPage({
   // Asistencia real (presentes / total) para los alumnos visibles en esta pagina
   const ids = (alumnos ?? []).map((a) => a.id);
   const asistenciaPorAlumno: Record<string, { presentes: number; total: number }> = {};
+  const alertaMedica: Record<string, string> = {};
   if (ids.length > 0) {
-    const { data: registros } = await supabase
-      .from("registros_asistencia")
-      .select("alumno_id, estado")
-      .in("alumno_id", ids);
+    const [{ data: registros }, { data: fichas }] = await Promise.all([
+      supabase.from("registros_asistencia").select("alumno_id, estado").in("alumno_id", ids),
+      supabase.from("fichas_medicas").select("alumno_id, alergias, condiciones_medicas").in("alumno_id", ids),
+    ]);
+    for (const f of fichas ?? []) {
+      const texto = [datoMedicoReal(f.alergias), datoMedicoReal(f.condiciones_medicas)].filter(Boolean).join(" · ");
+      if (texto) alertaMedica[f.alumno_id] = texto;
+    }
     for (const r of registros ?? []) {
       const acc = (asistenciaPorAlumno[r.alumno_id] ??= { presentes: 0, total: 0 });
       acc.total++;
@@ -232,6 +238,11 @@ export default async function AlumnosPage({
                           <Link href={`/dashboard/alumnos/${a.id}`} className="hover:underline">
                             {a.nombre} {a.apellido}
                           </Link>
+                          {alertaMedica[a.id] && (
+                            <span className="cursor-help text-error" title={`Información médica: ${alertaMedica[a.id]}`}>
+                              ⚕
+                            </span>
+                          )}
                           {telefono && (
                             <a
                               href={`https://wa.me/${telefono.replace(/\D/g, "")}`}

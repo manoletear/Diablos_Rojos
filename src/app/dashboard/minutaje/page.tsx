@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
 
 // Hasta esta sesión, este modulo leía de minutaje_resumen/minutaje_categoria_resumen,
 // dos tablas llenadas a mano con scripts/import-minutaje.js desde un CSV externo
@@ -12,26 +13,6 @@ import { createClient } from "@/lib/supabase/server";
 // asistencia reales, y "convocado"/"jugó" se cuenta SOLO contra partidos de la
 // categoría actual del alumno — las citaciones a otra categoría se muestran
 // aparte, nunca mezcladas en el mismo ratio.
-
-// PostgREST trunca en 1000 filas por defecto, sin avisar en el resultado —
-// para tablas que ya pasaron eso (convocatoria_jugadores: 4950 filas) hay
-// que paginar o se pierden filas en silencio, igual que el bug que se
-// vino a arreglar acá mismo.
-async function fetchTodasLasFilas(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  tabla: string,
-  columnas: string
-) {
-  const PAGINA = 1000;
-  const filas: Record<string, unknown>[] = [];
-  for (let offset = 0; ; offset += PAGINA) {
-    const { data, error } = await supabase.from(tabla).select(columnas).range(offset, offset + PAGINA - 1);
-    if (error || !data || data.length === 0) break;
-    filas.push(...(data as unknown[] as Record<string, unknown>[]));
-    if (data.length < PAGINA) break;
-  }
-  return filas;
-}
 
 type EstadoAlumno = "matriculado" | "en_prueba" | "retirado";
 

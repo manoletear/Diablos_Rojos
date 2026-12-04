@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
 
 // Hasta esta sesión no existía ningún reporte de asistencia — /dashboard/asistencias
 // solo permite tomar asistencia de un día puntual, sin vista agregada para que el
@@ -9,22 +10,6 @@ import { createClient } from "@/lib/supabase/server";
 // de toda la temporada activa, por categoría y por alumno.
 
 type EstadoAsistencia = "presente" | "ausente" | "tardanza" | "justificada";
-
-async function fetchTodasLasFilas(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  tabla: string,
-  columnas: string
-) {
-  const PAGINA = 1000;
-  const filas: Record<string, unknown>[] = [];
-  for (let offset = 0; ; offset += PAGINA) {
-    const { data, error } = await supabase.from(tabla).select(columnas).range(offset, offset + PAGINA - 1);
-    if (error || !data || data.length === 0) break;
-    filas.push(...(data as unknown[] as Record<string, unknown>[]));
-    if (data.length < PAGINA) break;
-  }
-  return filas;
-}
 
 export default async function ReporteAsistenciaPage() {
   const supabase = await createClient();
