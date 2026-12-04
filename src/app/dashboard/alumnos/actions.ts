@@ -84,3 +84,24 @@ export async function guardarFichaMedica(alumnoId: string, formData: FormData) {
   revalidatePath(`/dashboard/alumnos/${alumnoId}`);
   revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
 }
+
+export async function crearEvaluacionCancha(alumnoId: string, formData: FormData) {
+  const supabase = await createClient();
+  const texto = (k: string) => ((formData.get(k) as string) ?? "").trim() || null;
+  const observaciones = texto("observaciones");
+  if (!observaciones) throw new Error("Escribe al menos una observación.");
+
+  // autor_id/autor_nombre los fija el trigger con el usuario real.
+  const { error } = await supabase.from("evaluaciones_cancha").insert({
+    alumno_id: alumnoId,
+    fecha: (formData.get("fecha") as string) || undefined,
+    observaciones,
+    fortalezas: texto("fortalezas"),
+    areas_mejora: texto("areas_mejora"),
+  });
+  if (error?.code === "42501") throw new Error("Solo puedes evaluar alumnos de tus categorías.");
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/dashboard/alumnos/${alumnoId}`);
+  revalidatePath(`/dashboard/mis-hijos/${alumnoId}`);
+}

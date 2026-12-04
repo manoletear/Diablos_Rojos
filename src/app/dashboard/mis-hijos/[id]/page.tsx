@@ -47,6 +47,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
     { data: convocatorias },
     { data: matriculasCategoria },
     { data: matriculasSede },
+    { data: evaluaciones },
   ] = await Promise.all([
     supabase.from("apoderado_alumno").select("relacion, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
     supabase
@@ -62,6 +63,12 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
       .eq("alumno_id", id),
     supabase.from("matriculas_categoria").select("estado, created_at, categorias(nombre)").eq("alumno_id", id),
     supabase.from("matriculas_sede").select("estado, fecha_inicio, fecha_fin, sedes(nombre)").eq("alumno_id", id),
+    supabase
+      .from("evaluaciones_cancha")
+      .select("id, fecha, autor_nombre, observaciones, fortalezas, areas_mejora")
+      .eq("alumno_id", id)
+      .order("fecha", { ascending: false })
+      .limit(10),
   ]);
 
   const presentes = (asistencias ?? []).filter((r) => r.estado === "presente" || r.estado === "tardanza").length;
@@ -209,6 +216,21 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
               )}
             </div>
           </div>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="font-semibold text-neutral-900">Evaluaciones del profesor</div>
+        <div className="mt-3 space-y-3">
+          {(evaluaciones ?? []).map((e) => (
+            <div key={e.id} className="rounded-md bg-neutral-50 px-3 py-2 text-sm">
+              <div className="text-xs text-neutral-400">{e.fecha} · {e.autor_nombre ?? "—"}</div>
+              <div className="mt-1 whitespace-pre-line text-neutral-800">{e.observaciones}</div>
+              {e.fortalezas && <div className="mt-1 text-success"><span className="font-medium">Fortalezas:</span> {e.fortalezas}</div>}
+              {e.areas_mejora && <div className="mt-1 text-warning"><span className="font-medium">A mejorar:</span> {e.areas_mejora}</div>}
+            </div>
+          ))}
+          {(evaluaciones ?? []).length === 0 && <div className="text-sm text-neutral-400">El profesor todavía no ha registrado evaluaciones.</div>}
         </div>
       </div>
     </div>

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
 import { datoMedicoReal } from "@/lib/ficha-medica";
+import { crearEvaluacionCancha } from "../actions";
 import { conceptoPago } from "@/lib/pagos";
 
 function edad(fechaNacimiento: string | null) {
@@ -46,6 +47,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
     { data: ficha },
     { data: pagosPendientes },
     { data: minutajes },
+    { data: evaluaciones },
   ] = await Promise.all([
     supabase
       .from("apoderado_alumno")
@@ -79,6 +81,12 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
       .neq("estado", "pagado")
       .order("fecha_vencimiento"),
     supabase.from("minutajes_partido").select("minutos_jugados").eq("alumno_id", id),
+    supabase
+      .from("evaluaciones_cancha")
+      .select("id, fecha, autor_nombre, observaciones, fortalezas, areas_mejora")
+      .eq("alumno_id", id)
+      .order("fecha", { ascending: false })
+      .limit(10),
   ]);
 
   const asistencias = (asistenciasRaw ?? [])
@@ -276,7 +284,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
           </div>
 
           <div className="rounded-xl border border-neutral-200 bg-white p-5">
-            <div className="font-semibold text-neutral-900">Evaluaciones recientes</div>
+            <div className="font-semibold text-neutral-900">Mediciones físicas</div>
             <div className="mt-3 space-y-1.5 text-sm">
               {mediciones && mediciones.length > 0 ? (
                 mediciones.map((m) => (
@@ -286,11 +294,43 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
                   </div>
                 ))
               ) : (
-                <div className="text-neutral-400">Sin evaluaciones todavía.</div>
+                <div className="text-neutral-400">Sin mediciones todavía.</div>
               )}
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="font-semibold text-neutral-900">Evaluaciones de cancha</div>
+        <p className="text-xs text-neutral-400">Lo que el profesor ve en cancha y lo que el alumno debe mejorar. El apoderado las ve.</p>
+        <div className="mt-3 space-y-3">
+          {(evaluaciones ?? []).map((e) => (
+            <div key={e.id} className="rounded-md bg-neutral-50 px-3 py-2 text-sm">
+              <div className="text-xs text-neutral-400">{e.fecha} · {e.autor_nombre ?? "—"}</div>
+              <div className="mt-1 whitespace-pre-line text-neutral-800">{e.observaciones}</div>
+              {e.fortalezas && <div className="mt-1 text-success"><span className="font-medium">Fortalezas:</span> {e.fortalezas}</div>}
+              {e.areas_mejora && <div className="mt-1 text-warning"><span className="font-medium">A mejorar:</span> {e.areas_mejora}</div>}
+            </div>
+          ))}
+          {(evaluaciones ?? []).length === 0 && <div className="text-sm text-neutral-400">Sin evaluaciones todavía.</div>}
+        </div>
+        {puedeEditar && (
+          <form action={crearEvaluacionCancha.bind(null, id)} className="mt-4 space-y-2 border-t border-neutral-100 pt-4">
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-medium text-neutral-600">Fecha</label>
+              <input type="date" name="fecha" defaultValue={new Date().toISOString().slice(0, 10)} className="rounded-md border border-neutral-300 px-2 py-1 text-sm" />
+            </div>
+            <textarea name="observaciones" required rows={3} placeholder="Observaciones del entrenamiento o partido..." className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <textarea name="fortalezas" rows={2} placeholder="Fortalezas (opcional)" className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+              <textarea name="areas_mejora" rows={2} placeholder="Qué debe mejorar (opcional)" className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+            <button type="submit" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
+              Guardar evaluación
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
