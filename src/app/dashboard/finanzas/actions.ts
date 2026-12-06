@@ -225,7 +225,7 @@ async function cuotasDelMes(supabase: Supabase, mes: string, vencimiento: string
     supabase.from("configuracion_financiera").select("mensualidad_default, descuento_maximo_pct").eq("id", true).maybeSingle(),
     supabase
       .from("alumnos")
-      .select("id, sede_id, categoria_id, beca_pct, cuota_personalizada, fecha_nacimiento, categorias(mensualidad_base)")
+      .select("id, sede_id, categoria_id, beca_pct, beca_hasta, beca_motivo, cuota_personalizada, fecha_nacimiento, categorias(mensualidad_base)")
       .eq("estado", "matriculado"),
     supabase.from("pagos").select("alumno_id").eq("tipo", "mensualidad").eq("periodo", periodo),
     fetchTodasLasFilas<Vinculo>(supabase, "apoderado_alumno", "apoderado_id, alumno_id, es_principal"),

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarAlumno, crearMedicion, guardarFichaMedica } from "../../actions";
+import { actualizarAlumno, crearMedicion, guardarCobroAlumno, guardarFichaMedica } from "../../actions";
 import { AlumnoFormFields } from "@/components/alumno-form";
 
 export default async function EditarAlumnoPage({
@@ -38,6 +38,9 @@ export default async function EditarAlumnoPage({
   const actualizarConId = actualizarAlumno.bind(null, id);
   const crearMedicionConId = crearMedicion.bind(null, id);
   const guardarFichaConId = guardarFichaMedica.bind(null, id);
+  const guardarCobroConId = guardarCobroAlumno.bind(null, id);
+  const hoy = new Date().toISOString().slice(0, 10);
+  const becaVencida = alumno.beca_pct && alumno.beca_hasta && alumno.beca_hasta < hoy;
 
   return (
     <div className="p-6">
@@ -50,6 +53,33 @@ export default async function EditarAlumnoPage({
           Guardar Cambios
         </button>
       </form>
+
+      {esStaff && (
+        <form action={guardarCobroConId} className="mt-6 max-w-xl space-y-4 rounded-xl border border-neutral-200 bg-white p-6">
+          <div className="font-semibold text-neutral-900">Cobro del alumno</div>
+          {becaVencida && <div className="rounded-md bg-warning-bg px-3 py-2 text-sm text-warning">La beca venció el {alumno.beca_hasta}: las mensualidades nuevas se cobran completas.</div>}
+          <div className="flex flex-wrap gap-3">
+            <div className="w-28">
+              <label className="block text-sm font-medium text-neutral-700">Beca (%)</label>
+              <input type="number" name="beca_pct" min={0} max={100} step="1" defaultValue={alumno.beca_pct ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+            <div className="w-40">
+              <label className="block text-sm font-medium text-neutral-700">Vigente hasta</label>
+              <input type="date" name="beca_hasta" defaultValue={alumno.beca_hasta ?? ""} className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+            <div className="min-w-[160px] flex-1">
+              <label className="block text-sm font-medium text-neutral-700">Motivo</label>
+              <input name="beca_motivo" defaultValue={alumno.beca_motivo ?? ""} placeholder="Deportiva, socioeconómica..." className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div className="w-56">
+            <label className="block text-sm font-medium text-neutral-700">Cuota personalizada ($)</label>
+            <input type="number" name="cuota_personalizada" min={1} defaultValue={alumno.cuota_personalizada ?? ""} placeholder="Usa la de su categoría" className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+          </div>
+          <p className="text-xs text-neutral-500">Aplica a las mensualidades que se generen desde ahora; las ya creadas no cambian. La cuota personalizada no recibe descuento por hermano ni convenio.</p>
+          <button type="submit" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Guardar cobro</button>
+        </form>
+      )}
 
       {esStaff && (
         <form action={guardarFichaConId} className="mt-6 max-w-xl space-y-4 rounded-xl border border-neutral-200 bg-white p-6">

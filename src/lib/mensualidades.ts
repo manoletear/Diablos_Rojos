@@ -2,6 +2,8 @@ export type AlumnoCuota = {
   id: string;
   categoria_id?: string | null;
   beca_pct: number | string | null;
+  beca_hasta?: string | null;
+  beca_motivo?: string | null;
   cuota_personalizada: number | string | null;
   fecha_nacimiento: string | null;
   mensualidad_base: number | string | null;
@@ -114,11 +116,13 @@ export function calcularMensualidades(
 
     let restante = base;
     const motivos: string[] = [];
-    const beca = Number(a.beca_pct ?? 0);
+    // Beca vencida = no aplica: el mes de la cuota es posterior a beca_hasta.
+    const becaVigente = !a.beca_hasta || mes <= a.beca_hasta.slice(0, 7);
+    const beca = becaVigente ? Number(a.beca_pct ?? 0) : 0;
     if (beca > 0) {
       const d = Math.min(Math.round((base * beca) / 100), base);
       restante -= d;
-      motivos.push(`Beca ${beca}%`);
+      motivos.push(a.beca_motivo ? `Beca ${beca}% (${a.beca_motivo})` : `Beca ${beca}%`);
     }
 
     // De las reglas de hermano aplica la de mayor posición alcanzada:

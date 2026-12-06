@@ -105,3 +105,30 @@ export async function crearEvaluacionCancha(alumnoId: string, formData: FormData
   revalidatePath(`/dashboard/alumnos/${alumnoId}`);
   revalidatePath(`/dashboard/mis-hijos/${alumnoId}`);
 }
+
+export async function guardarCobroAlumno(alumnoId: string, formData: FormData) {
+  const supabase = await createClient();
+  const txt = (k: string) => ((formData.get(k) as string) ?? "").trim() || null;
+  const beca = txt("beca_pct") === null ? null : Number(txt("beca_pct"));
+  if (beca !== null && (beca < 0 || beca > 100)) throw new Error("La beca va de 0 a 100%.");
+  const cuota = txt("cuota_personalizada") === null ? null : Number(txt("cuota_personalizada"));
+  if (cuota !== null && !(cuota > 0)) throw new Error("La cuota personalizada debe ser mayor a 0.");
+
+  const { data, error } = await supabase
+    .from("alumnos")
+    .update({
+      beca_pct: beca && beca > 0 ? beca : null,
+      beca_motivo: beca && beca > 0 ? txt("beca_motivo") : null,
+      beca_hasta: beca && beca > 0 ? txt("beca_hasta") : null,
+      cuota_personalizada: cuota,
+    })
+    .eq("id", alumnoId)
+    .select("id");
+  if (error?.code === "42501") throw new Error("Solo dirección puede cambiar beca o cuota.");
+  if (error) throw new Error(error.message);
+  if (!data || data.length === 0) throw new Error("No tienes permiso para editar este alumno.");
+
+  revalidatePath(`/dashboard/alumnos/${alumnoId}`);
+  revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
+  revalidatePath("/dashboard/finanzas/reglas");
+}
