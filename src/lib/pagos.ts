@@ -25,3 +25,9 @@ export function conceptoPago(p: { tipo: string; periodo?: string | null; descrip
 export function saldoPago(p: { monto_total: number | string; monto_pagado: number | string | null }) {
   return Number(p.monto_total) - Number(p.monto_pagado ?? 0);
 }
+
+// Fecha de hoy en Chile (el servidor corre en UTC: después de las 21:00
+// en invierno ya sería "mañana" y el pronto pago vencería antes de tiempo).
+export function hoyChile() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
+}

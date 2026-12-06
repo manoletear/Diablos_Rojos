@@ -109,6 +109,9 @@ export default async function FinanzasPage({
         </div>
         {esStaff && (
           <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard/finanzas/reglas" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              Reglas de cobro
+            </Link>
             <Link href="/dashboard/finanzas/familias" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
               Cobro por familia
             </Link>

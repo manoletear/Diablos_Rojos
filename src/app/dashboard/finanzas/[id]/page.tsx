@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { aplicarDescuento, registrarAbono } from "../actions";
-import { conceptoPago, money } from "@/lib/pagos";
+import { conceptoPago, hoyChile, money } from "@/lib/pagos";
 
 export default async function DetallePagoPage({
   params,
@@ -41,6 +41,17 @@ export default async function DetallePagoPage({
         <p className="mt-1 text-sm text-neutral-600">
           Descuento aplicado: {money(Number(pago.descuento_monto))}
           {pago.descuento_motivo ? ` — ${pago.descuento_motivo}` : ""}
+        </p>
+      )}
+      {Number(pago.recargo_monto ?? 0) > 0 && (
+        <p className="mt-1 text-sm text-error">
+          Recargo por mora: {money(Number(pago.recargo_monto))}{pago.recargo_motivo ? ` — ${pago.recargo_motivo}` : ""}
+        </p>
+      )}
+      {Number(pago.pronto_pago_descuento ?? 0) > 0 && pago.pronto_pago_hasta && pago.pronto_pago_hasta >= hoyChile() && (
+        <p className="mt-1 rounded-md bg-success-bg px-3 py-2 text-sm text-success">
+          Pronto pago: pagando hasta el {pago.pronto_pago_hasta} paga {money(saldo - Number(pago.pronto_pago_descuento))} en vez de{" "}
+          {money(saldo)}. Se aplica solo al registrar el pago completo.
         </p>
       )}
 

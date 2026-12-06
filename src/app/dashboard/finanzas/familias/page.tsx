@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
 import { FormConResultado } from "@/components/form-con-resultado";
-import { conceptoPago, money, saldoPago } from "@/lib/pagos";
+import { conceptoPago, hoyChile, money, saldoPago } from "@/lib/pagos";
 import { registrarPagoFamiliar } from "../actions";
 
 type Pago = {
@@ -15,6 +15,8 @@ type Pago = {
   monto_total: number;
   monto_pagado: number;
   fecha_vencimiento: string | null;
+  pronto_pago_hasta: string | null;
+  pronto_pago_descuento: number | null;
 };
 type Vinculo = {
   alumno_id: string;
@@ -38,7 +40,7 @@ export default async function CobroFamiliasPage({ searchParams }: { searchParams
   const pagos = await fetchTodasLasFilas<Pago>(
     supabase,
     "pagos",
-    "id, alumno_id, tipo, periodo, descripcion, monto_total, monto_pagado, fecha_vencimiento",
+    "id, alumno_id, tipo, periodo, descripcion, monto_total, monto_pagado, fecha_vencimiento, pronto_pago_hasta, pronto_pago_descuento",
     [{ col: "estado", op: "neq", valor: "pagado" }]
   );
   const alumnoIds = Array.from(new Set(pagos.map((p) => p.alumno_id)));
@@ -56,8 +58,8 @@ export default async function CobroFamiliasPage({ searchParams }: { searchParams
     if (v.es_principal || !apoderadoDe.has(v.alumno_id)) apoderadoDe.set(v.alumno_id, v.apoderados);
   }
 
-  type Familia = { id: string; nombre: string; telefono: string | null; pagos: Pago[]; total: number; vencidas: number };
-  const hoy = new Date().toISOString().slice(0, 10);
+  type Familia = { id: string; nombre: string; telefono: string | null; pagos: Pago[]; total: number; vencidas: number; ahorroPronto: number };
+  const hoy = hoyChile();
   const familias = new Map<string, Familia>();
   for (const p of pagos) {
     const saldo = saldoPago(p);
@@ -65,12 +67,15 @@ export default async function CobroFamiliasPage({ searchParams }: { searchParams
     const ap = apoderadoDe.get(p.alumno_id);
     const key = ap?.id ?? `sin-apoderado-${p.alumno_id}`;
     if (!familias.has(key)) {
-      familias.set(key, { id: key, nombre: ap?.nombre ?? "Sin apoderado vinculado", telefono: ap?.telefono ?? null, pagos: [], total: 0, vencidas: 0 });
+      familias.set(key, { id: key, nombre: ap?.nombre ?? "Sin apoderado vinculado", telefono: ap?.telefono ?? null, pagos: [], total: 0, vencidas: 0, ahorroPronto: 0 });
     }
     const f = familias.get(key)!;
     f.pagos.push(p);
     f.total += saldo;
     if (p.fecha_vencimiento && p.fecha_vencimiento < hoy) f.vencidas++;
+    if (Number(p.pronto_pago_descuento ?? 0) > 0 && p.pronto_pago_hasta && p.pronto_pago_hasta >= hoy) {
+      f.ahorroPronto += Math.min(Number(p.pronto_pago_descuento), saldo);
+    }
   }
 
   let lista = [...familias.values()].sort((a, b) => b.total - a.total);
@@ -93,6 +98,13 @@ export default async function CobroFamiliasPage({ searchParams }: { searchParams
       `Este es el detalle de lo pendiente:`,
       ...lineas,
       `Total: ${money(f.total)}`,
+      ...(() => {
+        const ofertas = f.pagos.filter((p) => Number(p.pronto_pago_descuento ?? 0) > 0 && p.pronto_pago_hasta && p.pronto_pago_hasta >= hoy);
+        if (ofertas.length === 0) return [];
+        const ahorro = ofertas.reduce((a, p) => a + Number(p.pronto_pago_descuento), 0);
+        const hasta = ofertas.map((p) => p.pronto_pago_hasta!).sort()[0];
+        return [`Pagando hasta el ${hasta} ahorras ${money(ahorro)} (pronto pago).`];
+      })(),
       `Puedes pagar todo junto en una sola transferencia. Responde este mensaje si necesitas los datos o tienes dudas.`,
     ].join("\n");
   }
@@ -162,14 +174,17 @@ export default async function CobroFamiliasPage({ searchParams }: { searchParams
               <div className="flex flex-wrap items-end gap-2">
                 <div>
                   <label className="block text-xs font-medium text-neutral-600">Monto recibido</label>
-                  <input type="number" name="monto" required min={1} defaultValue={f.total} className="mt-1 w-36 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+                  <input type="number" name="monto" required min={1} defaultValue={f.total - f.ahorroPronto} className="mt-1 w-36 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
                 </div>
                 <select name="metodo_pago" className="rounded-md border border-neutral-300 px-3 py-2 text-sm">
                   <option value="transferencia">Transferencia</option>
                   <option value="efectivo">Efectivo</option>
                   <option value="pos">POS</option>
                 </select>
-                <span className="text-xs text-neutral-400">Se reparte desde la cuota que vence primero.</span>
+                <span className="text-xs text-neutral-400">
+                  Se reparte desde la cuota que vence primero.
+                  {f.ahorroPronto > 0 && ` Incluye ${money(f.ahorroPronto)} de descuento por pronto pago si cubre las cuotas completas.`}
+                </span>
               </div>
             </FormConResultado>
           </div>
