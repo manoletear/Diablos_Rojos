@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { enviarNotificacionesMensaje, type ResumenNotificacion } from "@/lib/notificaciones";
+import { calcularMinutosJugados, minutoDeJuego, type EstadoVivo, type EventoMinutos } from "@/lib/partido-vivo";
 
 export async function crearPartido(formData: FormData) {
   const supabase = await createClient();
@@ -137,30 +138,163 @@ export async function setTitular(partidoId: string, alumnoId: string, titular: b
   revalidatePath(`/dashboard/partidos/${partidoId}`);
 }
 
-export async function iniciarEnVivo(partidoId: string) {
+type ResultadoVivo = { ok: true; mensaje?: string } | { ok: false; error: string };
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+function revalidarPartido(partidoId: string) {
+  revalidatePath(`/dashboard/partidos/${partidoId}`);
+  revalidatePath(`/dashboard/partidos/${partidoId}/vivo`);
+  revalidatePath("/dashboard/partidos/tablero");
+}
+
+async function leerEstadoVivo(supabase: Supa, partidoId: string) {
+  const { data } = await supabase
+    .from("partido_estado_vivo")
+    .select("estado, iniciado_en, pausado, segundos_acumulados")
+    .eq("partido_id", partidoId)
+    .maybeSingle();
+  return data as EstadoVivo | null;
+}
+
+function segundosJugados(v: EstadoVivo | null) {
+  if (!v) return 0;
+  const corriendo = !v.pausado && v.iniciado_en && (v.estado === "primer_tiempo" || v.estado === "segundo_tiempo");
+  const extra = corriendo ? Math.max(0, (Date.now() - new Date(v.iniciado_en!).getTime()) / 1000) : 0;
+  return Math.round((v.segundos_acumulados ?? 0) + extra);
+}
+
+export async function iniciarEnVivo(partidoId: string): Promise<ResultadoVivo> {
   const supabase = await createClient();
-  await supabase.from("partido_estado_vivo").upsert(
-    { partido_id: partidoId, estado: "primer_tiempo", iniciado_en: new Date().toISOString() },
+  const { error } = await supabase.from("partido_estado_vivo").upsert(
+    {
+      partido_id: partidoId,
+      estado: "primer_tiempo",
+      periodo_actual: "1",
+      iniciado_en: new Date().toISOString(),
+      pausado: false,
+      pausado_en: null,
+      segundos_acumulados: 0,
+    },
     { onConflict: "partido_id" }
   );
-  await supabase.from("partidos").update({ estado: "en_curso" }).eq("id", partidoId);
-  revalidatePath(`/dashboard/partidos/${partidoId}`);
+  if (error) return { ok: false, error: error.message };
+  const { error: e2 } = await supabase.from("partidos").update({ estado: "en_curso" }).eq("id", partidoId);
+  if (e2) return { ok: false, error: e2.message };
+  revalidarPartido(partidoId);
+  return { ok: true };
 }
 
-export async function finalizarEnVivo(partidoId: string) {
+export async function pasarEntretiempo(partidoId: string): Promise<ResultadoVivo> {
   const supabase = await createClient();
-  await supabase.from("partido_estado_vivo").update({ estado: "finalizado" }).eq("partido_id", partidoId);
-  await supabase.from("partidos").update({ estado: "completado" }).eq("id", partidoId);
-  revalidatePath(`/dashboard/partidos/${partidoId}`);
+  const v = await leerEstadoVivo(supabase, partidoId);
+  if (v?.estado !== "primer_tiempo") return { ok: false, error: "El partido no está en el primer tiempo." };
+  const seg = segundosJugados(v);
+  const { error } = await supabase
+    .from("partido_estado_vivo")
+    .update({ estado: "entretiempo", pausado: true, pausado_en: new Date().toISOString(), segundos_acumulados: seg, minuto_actual: Math.floor(seg / 60) })
+    .eq("partido_id", partidoId);
+  if (error) return { ok: false, error: error.message };
+  revalidarPartido(partidoId);
+  return { ok: true };
 }
 
-export async function sumarGol(partidoId: string, equipo: "local" | "rival") {
+export async function iniciarSegundoTiempo(partidoId: string): Promise<ResultadoVivo> {
   const supabase = await createClient();
-  const { data: p } = await supabase.from("partidos").select("resultado_local, resultado_rival").eq("id", partidoId).single();
-  const resultado_local = (p?.resultado_local ?? 0) + (equipo === "local" ? 1 : 0);
-  const resultado_rival = (p?.resultado_rival ?? 0) + (equipo === "rival" ? 1 : 0);
-  await supabase.from("partidos").update({ resultado_local, resultado_rival }).eq("id", partidoId);
-  revalidatePath(`/dashboard/partidos/${partidoId}`);
+  const v = await leerEstadoVivo(supabase, partidoId);
+  if (v?.estado !== "entretiempo") return { ok: false, error: "El partido no está en el entretiempo." };
+  const { error } = await supabase
+    .from("partido_estado_vivo")
+    .update({ estado: "segundo_tiempo", periodo_actual: "2", iniciado_en: new Date().toISOString(), pausado: false, pausado_en: null })
+    .eq("partido_id", partidoId);
+  if (error) return { ok: false, error: error.message };
+  revalidarPartido(partidoId);
+  return { ok: true };
+}
+
+const TIPOS_EVENTO = ["gol", "gol_rival", "amarilla", "roja", "cambio", "lesion"] as const;
+
+export async function registrarEvento(partidoId: string, formData: FormData): Promise<ResultadoVivo> {
+  const supabase = await createClient();
+  const tipo = formData.get("tipo") as (typeof TIPOS_EVENTO)[number];
+  if (!TIPOS_EVENTO.includes(tipo)) return { ok: false, error: "Tipo de evento inválido." };
+  const alumno = (formData.get("alumno_id") as string) || null;
+  const relacionado = (formData.get("alumno_relacionado_id") as string) || null;
+  if (tipo !== "gol_rival" && !alumno) return { ok: false, error: tipo === "cambio" ? "Elige quién entra." : "Elige el jugador." };
+  if (tipo === "cambio" && !relacionado) return { ok: false, error: "Elige quién sale." };
+  if (alumno && relacionado && alumno === relacionado) return { ok: false, error: "Elige dos jugadores distintos." };
+
+  const v = await leerEstadoVivo(supabase, partidoId);
+  const minutoForm = formData.get("minuto") as string;
+  const minuto = minutoForm ? Number(minutoForm) : minutoDeJuego(v, Date.now());
+  const periodo = v?.estado === "segundo_tiempo" ? 2 : 1;
+
+  const { error } = await supabase.rpc("registrar_evento_partido", {
+    p_partido_id: partidoId,
+    p_tipo: tipo,
+    p_minuto: minuto,
+    p_periodo: periodo,
+    p_alumno_id: tipo === "gol_rival" ? null : alumno,
+    p_relacionado_id: tipo === "gol" || tipo === "cambio" ? relacionado : null,
+    p_nota: (formData.get("nota") as string) ?? null,
+  });
+  if (error?.code === "42501") return { ok: false, error: "No tienes permiso para registrar eventos en este partido." };
+  if (error) return { ok: false, error: error.message };
+  revalidarPartido(partidoId);
+  return { ok: true, mensaje: "Registrado." };
+}
+
+export async function anularEvento(partidoId: string, eventoId: string): Promise<ResultadoVivo> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("anular_evento_partido", { p_evento_id: eventoId, p_motivo: "Anulado desde el registro en vivo" });
+  if (error) return { ok: false, error: error.message };
+  revalidarPartido(partidoId);
+  return { ok: true };
+}
+
+/**
+ * Cierra el partido y calcula los minutos de cada jugador desde titulares y
+ * cambios. Crea la fila de minutaje de todo convocado no rechazado (así el
+ * minutaje cuenta "convocado y no entró"). No pisa minutos cargados a mano.
+ */
+export async function finalizarEnVivo(partidoId: string, formData: FormData): Promise<ResultadoVivo> {
+  const supabase = await createClient();
+  const v = await leerEstadoVivo(supabase, partidoId);
+  const segJugados = segundosJugados(v);
+  const duracion = Number(formData.get("duracion")) || Math.max(1, Math.round(segJugados / 60));
+
+  const [{ data: conv }, { data: filas }, { data: eventos }] = await Promise.all([
+    supabase.from("convocatorias").select("convocatoria_jugadores(alumno_id, estado)").eq("partido_id", partidoId).maybeSingle(),
+    supabase.from("minutajes_partido").select("alumno_id, titular, minutos_fuente").eq("partido_id", partidoId),
+    supabase.from("eventos_partido").select("tipo, minuto, alumno_id, alumno_relacionado_id, eliminado").eq("partido_id", partidoId).eq("eliminado", false),
+  ]);
+  const convocados = ((conv?.convocatoria_jugadores as unknown as { alumno_id: string; estado: string }[]) ?? [])
+    .filter((c) => c.estado !== "rechazada")
+    .map((c) => c.alumno_id);
+  const fila = new Map((filas ?? []).map((f) => [f.alumno_id, f]));
+  const jugadores = Array.from(new Set([...convocados, ...fila.keys()])).map((id) => ({ alumno_id: id, titular: fila.get(id)?.titular ?? false }));
+  const minutos = calcularMinutosJugados(jugadores, (eventos ?? []) as EventoMinutos[], duracion);
+
+  const upserts = [...minutos.entries()]
+    .filter(([id]) => fila.get(id)?.minutos_fuente !== "manual")
+    .map(([id, m]) => ({ partido_id: partidoId, alumno_id: id, minutos_jugados: m, minutos_fuente: "calculado" }));
+  if (upserts.length > 0) {
+    const { error } = await supabase.from("minutajes_partido").upsert(upserts, { onConflict: "partido_id,alumno_id" });
+    if (error) return { ok: false, error: error.message };
+  }
+
+  const { error: e1 } = await supabase
+    .from("partido_estado_vivo")
+    .upsert(
+      { partido_id: partidoId, estado: "finalizado", pausado: true, segundos_acumulados: segJugados, minuto_actual: duracion },
+      { onConflict: "partido_id" }
+    );
+  if (e1) return { ok: false, error: e1.message };
+  const { error: e2 } = await supabase.from("partidos").update({ estado: "completado" }).eq("id", partidoId);
+  if (e2) return { ok: false, error: e2.message };
+
+  revalidarPartido(partidoId);
+  revalidatePath("/dashboard/minutaje");
+  return { ok: true, mensaje: `Partido cerrado. Minutos calculados para ${upserts.length} jugador(es) con ${duracion} min de juego.` };
 }
 
 export async function guardarEstadisticaJugador(partidoId: string, alumnoId: string, formData: FormData) {

@@ -39,7 +39,7 @@ export default async function MinutajePage() {
     );
   }
 
-  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, { data: minutajesRaw }, { data: sesiones }, { data: asistenciasRaw }] =
+  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, minutajesRaw, { data: sesiones }, { data: asistenciasRaw }] =
     await Promise.all([
       supabase.from("categorias").select("id, nombre").order("nombre"),
       supabase.from("alumnos").select("id, nombre, apellido, categoria_id, estado").in("estado", ["matriculado", "en_prueba"]),
@@ -49,7 +49,7 @@ export default async function MinutajePage() {
       // vuelve a mostrar números equivocados (todo en 0 salvo el primer
       // partido), el mismo tipo de bug que se vino a arreglar.
       fetchTodasLasFilas(supabase, "convocatoria_jugadores", "alumno_id, convocatorias(partido_id)"),
-      supabase.from("minutajes_partido").select("alumno_id, partido_id, minutos_jugados"),
+      fetchTodasLasFilas<{ alumno_id: string; partido_id: string; minutos_jugados: number | null }>(supabase, "minutajes_partido", "alumno_id, partido_id, minutos_jugados"),
       supabase.from("sesiones_entrenamiento").select("id").eq("temporada_id", temporada.id),
       supabase.from("registros_asistencia").select("alumno_id, estado, sesion_id"),
     ]);

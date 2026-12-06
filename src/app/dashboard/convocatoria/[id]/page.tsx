@@ -72,6 +72,9 @@ export default async function ConvocatoriaEquipoPage({ params }: { params: Promi
   return (
     <div className="p-6">
       <Link href="/dashboard" className="text-sm text-primary-600 hover:underline">← Volver</Link>
+      <Link href={`/dashboard/partidos/${convocatoria.partido_id}/vivo`} className="ml-4 text-sm font-medium text-error hover:underline">
+        ● Marcador y minuto a minuto
+      </Link>
       <h1 className="mt-2 text-2xl font-bold text-neutral-900">
         {partido.categorias?.nombre} vs {partido.rival}
       </h1>

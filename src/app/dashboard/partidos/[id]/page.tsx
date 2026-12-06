@@ -1,12 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
   actualizarPartido,
   guardarLineup,
   setTitular,
-  iniciarEnVivo,
-  finalizarEnVivo,
-  sumarGol,
   guardarEstadisticaJugador,
 } from "../actions";
 import { ConvocarToggle } from "@/components/convocar-toggle";
@@ -116,7 +114,6 @@ export default async function DetallePartidoPage({
             <select name="local_o_visita" defaultValue={partido.local_o_visita} className="mt-1 rounded-md border border-neutral-300 px-3 py-2 text-sm">
               <option value="local">Local</option>
               <option value="visita">Visita</option>
-              <option value="neutral">Neutral</option>
             </select>
           </div>
           <div>
@@ -143,32 +140,19 @@ export default async function DetallePartidoPage({
       </div>
 
       {/* En Vivo */}
-      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-6">
-        <div className="flex items-center justify-between">
-          <div className="font-semibold text-neutral-900">En Vivo</div>
-          <span className="text-2xl font-bold text-neutral-900">{partido.resultado_local ?? 0} - {partido.resultado_rival ?? 0}</span>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-6">
+        <div>
+          <div className="font-semibold text-neutral-900">En vivo</div>
+          <p className="text-xs text-neutral-500">
+            Goles con autor y asistencia, tarjetas, cambios y lesiones minuto a minuto. El marcador y los minutos jugados
+            salen de ahí.
+          </p>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {!estadoVivo || estadoVivo.estado === "no_iniciado" ? (
-            <form action={iniciarEnVivo.bind(null, id)}>
-              <button type="submit" className="rounded-md bg-error px-4 py-2 text-sm font-medium text-white">▶ Iniciar partido</button>
-            </form>
-          ) : estadoVivo.estado !== "finalizado" ? (
-            <>
-              <form action={sumarGol.bind(null, id, "local")}>
-                <button type="submit" className="rounded-md bg-dr-neutral-900 px-4 py-2 text-sm font-medium text-white">⚽ Gol local</button>
-              </form>
-              <form action={sumarGol.bind(null, id, "rival")}>
-                <button type="submit" className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700">⚽ Gol rival</button>
-              </form>
-              <form action={finalizarEnVivo.bind(null, id)}>
-                <button type="submit" className="rounded-md bg-success px-4 py-2 text-sm font-medium text-white">■ Finalizar</button>
-              </form>
-              <span className="self-center rounded-full bg-warning-bg px-3 py-1 text-xs font-medium text-warning">Estado: {estadoVivo.estado}</span>
-            </>
-          ) : (
-            <span className="rounded-full bg-success-bg px-3 py-1 text-xs font-medium text-success">Partido finalizado</span>
-          )}
+        <div className="flex items-center gap-3">
+          <span className="text-2xl font-bold text-neutral-900">{partido.resultado_local ?? 0} - {partido.resultado_rival ?? 0}</span>
+          <Link href={`/dashboard/partidos/${id}/vivo`} className="rounded-md bg-error px-4 py-2 text-sm font-medium text-white">
+            {!estadoVivo || estadoVivo.estado === "no_iniciado" ? "▶ Abrir modo en vivo" : estadoVivo.estado === "finalizado" ? "Ver minuto a minuto" : "● En curso: abrir"}
+          </Link>
         </div>
       </div>
 
