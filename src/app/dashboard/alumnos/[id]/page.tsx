@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
 import { datoMedicoReal } from "@/lib/ficha-medica";
-import { crearEvaluacionCancha } from "../actions";
+import { crearEvaluacionCancha, revisarAlertaMedicion } from "../actions";
+import { MedicionFila } from "@/components/medicion-fila";
+import { COLUMNAS_MEDICION, type Medicion } from "@/lib/antropometria";
 import { conceptoPago } from "@/lib/pagos";
 
 function edad(fechaNacimiento: string | null) {
@@ -61,7 +63,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
       .eq("alumno_id", id),
     supabase
       .from("mediciones_antropometricas")
-      .select("id, fecha_medicion, peso_kg, talla_cm, imc")
+      .select(COLUMNAS_MEDICION)
       .eq("alumno_id", id)
       .order("fecha_medicion", { ascending: false })
       .limit(5),
@@ -287,11 +289,13 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
             <div className="font-semibold text-neutral-900">Mediciones físicas</div>
             <div className="mt-3 space-y-1.5 text-sm">
               {mediciones && mediciones.length > 0 ? (
-                mediciones.map((m) => (
-                  <div key={m.id} className="flex justify-between">
-                    <span className="text-neutral-600">{m.fecha_medicion} — {m.peso_kg} kg, {m.talla_cm} cm</span>
-                    <span className="text-xs text-neutral-500">IMC {m.imc ?? "—"}</span>
-                  </div>
+                (mediciones as unknown as Medicion[]).map((m) => (
+                  <MedicionFila
+                    key={m.id}
+                    m={m}
+                    sexo={alumno.sexo ?? null}
+                    accionRevisar={revisarAlertaMedicion.bind(null, m.id, alumno.id)}
+                  />
                 ))
               ) : (
                 <div className="text-neutral-400">Sin mediciones todavía.</div>

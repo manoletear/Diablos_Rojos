@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
 import { conceptoPago } from "@/lib/pagos";
+import { MedicionFila } from "@/components/medicion-fila";
+import { COLUMNAS_MEDICION, type Medicion } from "@/lib/antropometria";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -48,6 +50,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
     { data: matriculasCategoria },
     { data: matriculasSede },
     { data: evaluaciones },
+    { data: mediciones },
   ] = await Promise.all([
     supabase.from("apoderado_alumno").select("relacion, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
     supabase
@@ -68,6 +71,12 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
       .select("id, fecha, autor_nombre, observaciones, fortalezas, areas_mejora")
       .eq("alumno_id", id)
       .order("fecha", { ascending: false })
+      .limit(10),
+    supabase
+      .from("mediciones_antropometricas")
+      .select(COLUMNAS_MEDICION)
+      .eq("alumno_id", id)
+      .order("fecha_medicion", { ascending: false })
       .limit(10),
   ]);
 
@@ -231,6 +240,17 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
             </div>
           ))}
           {(evaluaciones ?? []).length === 0 && <div className="text-sm text-neutral-400">El profesor todavía no ha registrado evaluaciones.</div>}
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="font-semibold text-neutral-900">Peso y talla</div>
+        <p className="mt-1 text-xs text-neutral-400">Percentiles según la referencia OMS 2007 para 5 a 19 años.</p>
+        <div className="mt-3 space-y-2">
+          {((mediciones ?? []) as unknown as Medicion[]).map((m) => (
+            <MedicionFila key={m.id} m={m} sexo={alumno.sexo ?? null} mostrarAlerta={false} />
+          ))}
+          {(mediciones ?? []).length === 0 && <div className="text-sm text-neutral-400">Todavía no hay mediciones registradas.</div>}
         </div>
       </div>
     </div>

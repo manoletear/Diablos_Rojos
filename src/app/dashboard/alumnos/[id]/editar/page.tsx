@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarAlumno, crearMedicion, guardarCobroAlumno, guardarFichaMedica } from "../../actions";
+import { actualizarAlumno, crearMedicion, guardarCobroAlumno, guardarFichaMedica, revisarAlertaMedicion } from "../../actions";
+import { MedicionFila } from "@/components/medicion-fila";
+import { COLUMNAS_MEDICION, type Medicion } from "@/lib/antropometria";
+import { hoyChile } from "@/lib/pagos";
 import { AlumnoFormFields } from "@/components/alumno-form";
 
 export default async function EditarAlumnoPage({
@@ -23,7 +26,7 @@ export default async function EditarAlumnoPage({
     supabase.from("sedes").select("id, nombre").order("nombre"),
     supabase
       .from("mediciones_antropometricas")
-      .select("id, fecha_medicion, peso_kg, talla_cm, imc, notas")
+      .select(COLUMNAS_MEDICION)
       .eq("alumno_id", id)
       .order("fecha_medicion", { ascending: false }),
     supabase
@@ -121,17 +124,19 @@ export default async function EditarAlumnoPage({
         <div className="font-semibold text-neutral-900">Evaluaciones (mediciones antropométricas)</div>
         <p className="mt-1 text-xs text-neutral-400">
           {alumno.sexo
-            ? "IMC se calcula solo. Percentil OMS pendiente de cargar las tablas de referencia OMS."
+            ? "IMC, percentil OMS 2007 (5-19 años) y alertas se calculan solos al registrar."
             : "Falta el sexo del alumno (arriba) para poder calcular percentil OMS."}
         </p>
 
         <div className="mt-4 space-y-2">
           {mediciones && mediciones.length > 0 ? (
-            mediciones.map((m) => (
-              <div key={m.id} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-2 text-sm">
-                <span className="text-neutral-700">{m.fecha_medicion} — {m.peso_kg} kg, {m.talla_cm} cm</span>
-                <span className="text-xs text-neutral-500">IMC {m.imc ?? "—"}</span>
-              </div>
+            (mediciones as unknown as Medicion[]).map((m) => (
+              <MedicionFila
+                key={m.id}
+                m={m}
+                sexo={alumno.sexo}
+                accionRevisar={revisarAlertaMedicion.bind(null, m.id, id)}
+              />
             ))
           ) : (
             <div className="text-sm text-neutral-400">Sin evaluaciones registradas todavía.</div>
@@ -141,15 +146,15 @@ export default async function EditarAlumnoPage({
         <form action={crearMedicionConId} className="mt-4 flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-4">
           <div>
             <label className="block text-xs font-medium text-neutral-600">Fecha</label>
-            <input type="date" name="fecha_medicion" required defaultValue={new Date().toISOString().slice(0, 10)} className="mt-1 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            <input type="date" name="fecha_medicion" required defaultValue={hoyChile()} className="mt-1 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium text-neutral-600">Peso (kg)</label>
-            <input type="number" step="0.1" name="peso_kg" required className="mt-1 w-24 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            <input type="number" step="0.1" name="peso_kg" required min="10" max="200" className="mt-1 w-24 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium text-neutral-600">Talla (cm)</label>
-            <input type="number" step="0.1" name="talla_cm" required className="mt-1 w-24 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
+            <input type="number" step="0.1" name="talla_cm" required min="80" max="230" className="mt-1 w-24 rounded-md border border-neutral-300 px-3 py-2 text-sm" />
           </div>
           <div className="flex-1">
             <label className="block text-xs font-medium text-neutral-600">Notas</label>

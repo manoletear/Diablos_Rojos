@@ -52,16 +52,42 @@ export async function crearMedicion(alumnoId: string, formData: FormData) {
   // imc es columna GENERATED ALWAYS en Postgres: mandarla rompe el insert
   // ("cannot insert a non-DEFAULT value into column imc") — por eso nunca se
   // había podido guardar una medición.
+  const peso = Number(formData.get("peso_kg"));
+  const talla = Number(formData.get("talla_cm"));
+  // Rangos amplios solo para atajar typos groseros (kg en g, m en cm); el
+  // trigger OMS marca además "dato_improbable" con z-scores fuera de rango.
+  if (!(peso >= 10 && peso <= 200)) throw new Error("Peso fuera de rango (10–200 kg)");
+  if (!(talla >= 80 && talla <= 230)) throw new Error("Talla fuera de rango (80–230 cm)");
+
+  // Percentiles, categoría IMC y alerta los calcula el trigger
+  // mediciones_calcular_oms (OMS 2007, migración 0065).
   const { error } = await supabase.from("mediciones_antropometricas").insert({
     alumno_id: alumnoId,
     fecha_medicion: formData.get("fecha_medicion") as string,
-    peso_kg: Number(formData.get("peso_kg")),
-    talla_cm: Number(formData.get("talla_cm")),
+    peso_kg: peso,
+    talla_cm: talla,
     notas: (formData.get("notas") as string) || null,
     medido_por: user?.id ?? null,
   });
   if (error) throw new Error(error.message);
 
+  revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
+  revalidatePath(`/dashboard/alumnos/${alumnoId}`);
+}
+
+export async function revisarAlertaMedicion(medicionId: string, alumnoId: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data, error } = await supabase
+    .from("mediciones_antropometricas")
+    .update({ alerta_revisada: true, alerta_revisada_por: user?.id ?? null, alerta_revisada_en: new Date().toISOString() })
+    .eq("id", medicionId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("No tienes permiso para revisar esta alerta");
+  revalidatePath(`/dashboard/alumnos/${alumnoId}`);
   revalidatePath(`/dashboard/alumnos/${alumnoId}/editar`);
 }
 
