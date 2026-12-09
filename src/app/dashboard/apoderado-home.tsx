@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ConfirmarConvocatoria } from "@/components/confirmar-convocatoria";
-import { conceptoPago } from "@/lib/pagos";
+import { conceptoPago, estadoEfectivo } from "@/lib/pagos";
 
 function money(n: number) {
   return new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(n);
@@ -13,6 +13,7 @@ const ESTADO_PAGO_STYLE: Record<string, string> = {
   por_comprobar: "bg-purple-50 text-purple-700",
   pagado: "bg-success-bg text-success",
   vencido: "bg-error-bg text-error",
+  becado: "bg-neutral-100 text-neutral-600",
 };
 
 export async function ApoderadoHome({ userId }: { userId: string }) {
@@ -132,7 +133,7 @@ export async function ApoderadoHome({ userId }: { userId: string }) {
                   </div>
                   <div className="text-right">
                     <div className="font-semibold text-neutral-900">{money(Number(p.monto_total) - Number(p.monto_pagado))}</div>
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[p.estado]}`}>{p.estado}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[estadoEfectivo(p)]}`}>{estadoEfectivo(p)}</span>
                   </div>
                 </div>
               ))

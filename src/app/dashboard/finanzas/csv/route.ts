@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { fetchTodasLasFilas, type Filtro } from "@/lib/supabase/paginar";
-import { conceptoPago } from "@/lib/pagos";
+import { conceptoPago, estadoEfectivo, hoyChile } from "@/lib/pagos";
 
 type Fila = {
   tipo: string;
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const filtros: Filtro[] = [];
-  for (const col of ["periodo", "tipo", "estado"] as const) {
+  for (const col of ["periodo", "tipo"] as const) {
     const v = sp.get(col);
     if (v) filtros.push({ col, op: "eq", valor: v });
   }
@@ -48,8 +48,13 @@ export async function GET(req: NextRequest) {
     filtros
   );
 
+  // Estado efectivo (vencido por fecha): se filtra después de calcularlo.
+  const hoy = hoyChile();
+  const estadoFiltro = sp.get("estado");
+  const filasFiltradas = estadoFiltro ? filas.filter((p) => estadoEfectivo(p, hoy) === estadoFiltro) : filas;
+
   const encabezado = ["Alumno", "RUT", "Categoría", "Concepto", "Total", "Pagado", "Saldo", "Descuento", "Motivo descuento", "Estado", "Vencimiento"];
-  const lineas = filas.map((p) =>
+  const lineas = filasFiltradas.map((p) =>
     [
       `${p.alumnos?.nombre ?? ""} ${p.alumnos?.apellido ?? ""}`.trim(),
       p.alumnos?.rut,
@@ -60,7 +65,7 @@ export async function GET(req: NextRequest) {
       Number(p.monto_total) - Number(p.monto_pagado ?? 0),
       Number(p.descuento_monto ?? 0),
       p.descuento_motivo,
-      p.estado,
+      estadoEfectivo(p, hoy),
       p.fecha_vencimiento,
     ]
       .map(celda)

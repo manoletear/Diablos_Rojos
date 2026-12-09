@@ -20,5 +20,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent("El link expiró o ya fue usado. Pide uno nuevo.")}`);
   }
 
+  // Plantilla de correo por defecto de Supabase: pasa por /auth/v1/verify y
+  // vuelve con ?code= (flujo PKCE). Solo funciona en el mismo navegador que
+  // pidió el link; por eso la plantilla recomendada usa token_hash.
+  const code = searchParams.get("code");
+  if (code) {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (!error) return NextResponse.redirect(`${origin}${next}`);
+    return NextResponse.redirect(
+      `${origin}/login?error=${encodeURIComponent("Abre el link en el mismo navegador donde lo pediste, o pide uno nuevo.")}`
+    );
+  }
+
   return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent("Link inválido.")}`);
 }

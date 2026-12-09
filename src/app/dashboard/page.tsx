@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ApoderadoHome } from "./apoderado-home";
+import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
+import { diasHastaCumple, estadoEfectivo, hoyChile, textoDias } from "@/lib/pagos";
 import { EntrenadorHome } from "./entrenador-home";
 
 function money(n: number) {
@@ -13,7 +15,7 @@ function money(n: number) {
 
 async function getData() {
   const supabase = await createClient();
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyChile();
 
   const [
     { count: activos },
@@ -29,7 +31,12 @@ async function getData() {
     supabase.from("categorias").select("*", { count: "exact", head: true }).eq("estado", "activa"),
     supabase.from("entrenadores").select("*", { count: "exact", head: true }),
     supabase.from("temporadas").select("*", { count: "exact", head: true }),
-    supabase.from("pagos").select("estado, monto_total, monto_pagado"),
+    // Paginado: select directo truncaba en 1000 filas sin avisar.
+    fetchTodasLasFilas<{ estado: string; fecha_vencimiento: string | null; monto_total: number; monto_pagado: number }>(
+      supabase,
+      "pagos",
+      "estado, fecha_vencimiento, monto_total, monto_pagado"
+    ).then((data) => ({ data })),
     supabase.from("alumnos").select("id, nombre, apellido, fecha_nacimiento, categorias(nombre)").not("fecha_nacimiento", "is", null),
   ]);
 
@@ -42,7 +49,8 @@ async function getData() {
 
   const resumenPagos = (pagos ?? []).reduce(
     (acc, p) => {
-      acc[p.estado] = (acc[p.estado] ?? 0) + 1;
+      const e = estadoEfectivo(p, hoy);
+      acc[e] = (acc[e] ?? 0) + 1;
       acc.totalGenerado += Number(p.monto_total);
       acc.totalRecaudado += Number(p.monto_pagado);
       return acc;
@@ -58,20 +66,11 @@ async function getData() {
     } as Record<string, number>
   );
   const balancePendiente = resumenPagos.totalGenerado - resumenPagos.totalRecaudado;
-  const pagosConSaldo = (pagos ?? []).filter((p) => p.estado !== "pagado").length;
+  const pagosConSaldo = (pagos ?? []).filter((p) => Number(p.monto_total) - Number(p.monto_pagado) > 0).length;
 
   // Cumpleaños próximos (hoy + 14 días)
-  const now = new Date();
   const cumples = (alumnosCumple ?? [])
-    .map((a) => {
-      const fn = new Date(a.fecha_nacimiento as string);
-      const next = new Date(now.getFullYear(), fn.getMonth(), fn.getDate());
-      if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-        next.setFullYear(now.getFullYear() + 1);
-      }
-      const dias = Math.round((next.getTime() - now.getTime()) / 86400000);
-      return { ...a, dias };
-    })
+    .map((a) => ({ ...a, dias: diasHastaCumple(a.fecha_nacimiento as string, hoy) }))
     .filter((a) => a.dias <= 14)
     .sort((a, b) => a.dias - b.dias);
   const cumpleHoy = cumples.filter((c) => c.dias === 0).length;
@@ -96,7 +95,8 @@ async function getData() {
         .from("pagos")
         .select("alumno_id, alumnos(nombre, apellido)")
         .in("alumno_id", idsPresentes)
-        .in("estado", ["pendiente", "vencido"]);
+        .in("estado", ["pendiente", "parcial", "vencido"])
+        .gt("monto_total", 0);
       const vistos = new Set<string>();
       for (const d of deudores ?? []) {
         if (!vistos.has(d.alumno_id)) {
@@ -108,7 +108,21 @@ async function getData() {
     }
   }
 
+  // Alertas antropométricas abiertas (trigger OMS, migración 0065)
+  const { data: alertasRaw } = await supabase
+    .from("mediciones_antropometricas")
+    .select("id, alumno_id, fecha_medicion, mensaje_alerta, alumnos(nombre, apellido)")
+    .eq("tiene_alerta", true)
+    .eq("alerta_revisada", false)
+    .order("fecha_medicion", { ascending: false })
+    .limit(8);
+  const alertasMedicion = (alertasRaw ?? []).map((m) => ({
+    ...m,
+    alumno: m.alumnos as unknown as { nombre: string; apellido: string } | null,
+  }));
+
   return {
+    alertasMedicion,
     activos: activos ?? 0,
     enPrueba: enPrueba ?? 0,
     categoriasActivas: categoriasActivas ?? 0,
@@ -208,7 +222,7 @@ export default async function DashboardPage() {
         <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
           <div className="text-sm text-neutral-500">Balance Pendiente</div>
           <div className="mt-1 text-3xl font-bold text-error">{money(d.balancePendiente)}</div>
-          <div className="mt-1 text-xs text-neutral-400">{d.pagosConSaldo} pagos</div>
+          <div className="mt-1 text-xs text-neutral-400">{d.pagosConSaldo} cuotas con saldo</div>
         </div>
       </div>
 
@@ -270,7 +284,7 @@ export default async function DashboardPage() {
                   </div>
                 </div>
                 <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
-                  {c.dias === 0 ? "Hoy" : `En ${c.dias} días`}
+                  {textoDias(c.dias)}
                 </span>
               </div>
             ))}
@@ -282,11 +296,27 @@ export default async function DashboardPage() {
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Alertas antropométricas - modulo Salud aun no implementado (Fase 3) */}
         <div className="rounded-xl border border-neutral-200 bg-white p-5">
           <div className="font-semibold text-neutral-900">⚠️ Alertas Antropométricas</div>
-          <div className="mt-4 rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-400">
-            Módulo Salud (mediciones + alertas) pendiente de construir — Fase 3 del plan.
+          <div className="mt-4 space-y-2">
+            {d.alertasMedicion.map((m) => (
+              <Link
+                key={m.id}
+                href={`/dashboard/alumnos/${m.alumno_id}`}
+                className="block rounded-md bg-red-50 px-3 py-2 text-sm hover:bg-red-100"
+              >
+                <div className="font-medium text-neutral-900">
+                  {m.alumno ? `${m.alumno.nombre} ${m.alumno.apellido}` : "Alumno"}
+                  <span className="ml-2 text-xs font-normal text-neutral-500">{m.fecha_medicion}</span>
+                </div>
+                <div className="text-xs text-red-700">{m.mensaje_alerta}</div>
+              </Link>
+            ))}
+            {d.alertasMedicion.length === 0 && (
+              <div className="text-sm text-neutral-400">
+                Sin alertas pendientes. Se generan solas al registrar peso y talla (percentil OMS 2007).
+              </div>
+            )}
           </div>
         </div>
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
-import { conceptoPago } from "@/lib/pagos";
+import { conceptoPago, estadoEfectivo } from "@/lib/pagos";
 import { MedicionFila } from "@/components/medicion-fila";
 import { COLUMNAS_MEDICION, type Medicion } from "@/lib/antropometria";
 
@@ -26,6 +26,7 @@ const ESTADO_PAGO_STYLE: Record<string, string> = {
   por_comprobar: "bg-purple-50 text-purple-700",
   pagado: "bg-success-bg text-success",
   vencido: "bg-error-bg text-error",
+  becado: "bg-neutral-100 text-neutral-600",
 };
 
 export default async function PerfilHijoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -175,7 +176,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
                     <span>{conceptoPago(p)}</span>
                     <span className="flex items-center gap-2">
                       {money(Number(p.monto_total))}
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[p.estado]}`}>{p.estado}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[estadoEfectivo(p)]}`}>{estadoEfectivo(p)}</span>
                     </span>
                   </Link>
                 ))

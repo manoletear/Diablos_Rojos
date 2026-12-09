@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
-import { TIPOS_PAGO, conceptoPago, money } from "@/lib/pagos";
+import { TIPOS_PAGO, conceptoPago, estadoEfectivo, filtrarPorEstadoEfectivo, hoyChile, money } from "@/lib/pagos";
 
 const PAGE_SIZE = 50;
 
@@ -11,6 +11,7 @@ const ESTADO_STYLE: Record<string, string> = {
   por_comprobar: "bg-purple-50 text-purple-700",
   pagado: "bg-success-bg text-success",
   vencido: "bg-error-bg text-error",
+  becado: "bg-neutral-100 text-neutral-600",
 };
 
 export default async function FinanzasPage({
@@ -56,7 +57,8 @@ export default async function FinanzasPage({
 
   if (sp.periodo) query = query.eq("periodo", sp.periodo);
   if (sp.tipo) query = query.eq("tipo", sp.tipo);
-  if (sp.estado) query = query.eq("estado", sp.estado);
+  const hoy = hoyChile();
+  if (sp.estado) query = filtrarPorEstadoEfectivo(query, sp.estado, hoy);
   // Búsqueda en la base, antes de paginar: antes filtraba en memoria solo
   // los 50 cobros de la página visible.
   if (sp.q) {
@@ -69,20 +71,21 @@ export default async function FinanzasPage({
 
   // Paginado: con más de 1000 cobros PostgREST truncaría y los totales
   // saldrían mal sin aviso.
-  const resumenRaw = await fetchTodasLasFilas<{ estado: string; monto_total: number; monto_pagado: number }>(
+  const resumenRaw = await fetchTodasLasFilas<{ estado: string; fecha_vencimiento: string | null; monto_total: number; monto_pagado: number }>(
     supabase,
     "pagos",
-    "estado, monto_total, monto_pagado"
+    "estado, fecha_vencimiento, monto_total, monto_pagado"
   );
 
   const resumen = resumenRaw.reduce(
     (acc, p) => {
-      acc[p.estado] = (acc[p.estado] ?? 0) + 1;
+      const e = estadoEfectivo(p, hoy);
+      acc[e] = (acc[e] ?? 0) + 1;
       acc.totalGenerado += Number(p.monto_total);
       acc.totalRecaudado += Number(p.monto_pagado);
       return acc;
     },
-    { pendiente: 0, parcial: 0, por_comprobar: 0, pagado: 0, vencido: 0, totalGenerado: 0, totalRecaudado: 0 } as Record<string, number>
+    { pendiente: 0, parcial: 0, por_comprobar: 0, pagado: 0, vencido: 0, becado: 0, totalGenerado: 0, totalRecaudado: 0 } as Record<string, number>
   );
 
   const cards = [
@@ -137,7 +140,7 @@ export default async function FinanzasPage({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {(["pendiente", "parcial", "por_comprobar", "pagado", "vencido"] as const).map((estado) => (
+        {(["pendiente", "parcial", "por_comprobar", "pagado", "vencido", "becado"] as const).map((estado) => (
           <span key={estado} className={`rounded-full px-3 py-1 text-xs font-medium ${ESTADO_STYLE[estado]}`}>
             {estado}: {resumen[estado]}
           </span>
@@ -208,7 +211,7 @@ export default async function FinanzasPage({
                     <td className="px-4 py-3 text-neutral-600">{money(Number(p.monto_total))}</td>
                     <td className="px-4 py-3 text-neutral-600">{money(Number(p.monto_pagado))}</td>
                     <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_STYLE[p.estado]}`}>{p.estado}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_STYLE[estadoEfectivo(p, hoy)]}`}>{estadoEfectivo(p, hoy)}</span>
                     </td>
                     <td className="px-4 py-3 text-neutral-600">{p.fecha_vencimiento}</td>
                   </tr>

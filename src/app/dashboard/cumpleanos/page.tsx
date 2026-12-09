@@ -1,3 +1,4 @@
+import { diasHastaCumple, hoyChile, textoDias } from "@/lib/pagos";
 import { createClient } from "@/lib/supabase/server";
 
 const MESES = [
@@ -33,19 +34,16 @@ export default async function CumpleanosPage({
       .not("fecha_nacimiento", "is", null),
   ]);
 
-  const now = new Date();
+  const hoy = hoyChile();
   let cumples = (alumnosRaw ?? [])
     .map((a) => {
       const fn = new Date(a.fecha_nacimiento as string);
-      const next = new Date(now.getFullYear(), fn.getMonth(), fn.getDate());
-      if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-        next.setFullYear(now.getFullYear() + 1);
-      }
-      const dias = Math.round((next.getTime() - now.getTime()) / 86400000);
+      const dias = diasHastaCumple(a.fecha_nacimiento as string, hoy);
       return {
         ...a,
         dias,
-        edadNueva: edad(a.fecha_nacimiento as string) + 1,
+        // El día del cumpleaños edad() ya cuenta el año nuevo.
+        edadNueva: edad(a.fecha_nacimiento as string) + (dias === 0 ? 0 : 1),
         fechaTexto: `${fn.getDate()} de ${MESES[fn.getMonth()]} de ${fn.getFullYear()}`,
         apoderadosCount: (a.apoderado_alumno as unknown as { count: number }[] | null)?.[0]?.count ?? 0,
       };
@@ -147,7 +145,7 @@ export default async function CumpleanosPage({
                   </div>
                 </div>
                 <span className="rounded-full bg-warning-bg px-3 py-1 text-xs font-medium text-warning">
-                  {c.dias === 0 ? "Hoy" : `En ${c.dias} días`}
+                  {textoDias(c.dias)}
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">

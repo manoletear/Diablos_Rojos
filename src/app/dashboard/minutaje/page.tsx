@@ -39,11 +39,11 @@ export default async function MinutajePage() {
     );
   }
 
-  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, minutajesRaw, { data: sesiones }, { data: asistenciasRaw }] =
+  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, minutajesRaw, { data: sesiones }, { data: asistenciasRaw }, { data: telarRaw }] =
     await Promise.all([
       supabase.from("categorias").select("id, nombre").order("nombre"),
       supabase.from("alumnos").select("id, nombre, apellido, categoria_id, estado").in("estado", ["matriculado", "en_prueba"]),
-      supabase.from("partidos").select("id, categoria_id, estado").eq("temporada_id", temporada.id),
+      supabase.from("partidos").select("id, categoria_id, estado, telar_id").eq("temporada_id", temporada.id),
       // convocatoria_jugadores ya pasó las 1000 filas (4950 hoy) — PostgREST
       // trunca en 1000 por defecto sin avisar. Sin paginar esto, el minutaje
       // vuelve a mostrar números equivocados (todo en 0 salvo el primer
@@ -52,6 +52,12 @@ export default async function MinutajePage() {
       fetchTodasLasFilas<{ alumno_id: string; partido_id: string; minutos_jugados: number | null }>(supabase, "minutajes_partido", "alumno_id, partido_id, minutos_jugados"),
       supabase.from("sesiones_entrenamiento").select("id").eq("temporada_id", temporada.id),
       supabase.from("registros_asistencia").select("alumno_id, estado, sesion_id"),
+      // Historial de Telar: los partidos importados de Telar no traen minutos
+      // por partido, solo estos totales por alumno y temporada.
+      supabase
+        .from("minutaje_resumen")
+        .select("alumno_id, partidos_con_minutos, minutos_cat_propia, minutos_otras_cat")
+        .eq("temporada", temporada.nombre),
     ]);
 
   const alumnos = (alumnosRaw ?? []) as AlumnoMin[];
@@ -72,7 +78,11 @@ export default async function MinutajePage() {
     })
     .filter((c): c is { alumno_id: string; partido_id: string } => c !== null);
 
-  const minutajes = (minutajesRaw ?? []).filter((m) => partidoCategoria.has(m.partido_id));
+  // Minutos por partido solo de partidos jugados en TAKTIK: los de Telar ya
+  // vienen sumados en minutaje_resumen y contarlos dos veces inflaría todo.
+  const partidosTelar = new Set((partidos ?? []).filter((p) => p.telar_id).map((p) => p.id));
+  const minutajes = (minutajesRaw ?? []).filter((m) => partidoCategoria.has(m.partido_id) && !partidosTelar.has(m.partido_id));
+  const telarPorAlumno = new Map((telarRaw ?? []).map((r) => [r.alumno_id as string, r]));
   const asistencias = (asistenciasRaw ?? []).filter((a) => sesionIds.has(a.sesion_id));
 
   type Stats = {
@@ -127,6 +137,23 @@ export default async function MinutajePage() {
     }
   }
 
+  // Sumar historial Telar.
+  for (const s of statsPorAlumno.values()) {
+    const h = telarPorAlumno.get(s.alumno.id);
+    if (!h) continue;
+    s.minutosCatPropia += Number(h.minutos_cat_propia ?? 0);
+    s.minutosOtrasCat += Number(h.minutos_otras_cat ?? 0);
+    s.partidosConMinutosPropia += Number(h.partidos_con_minutos ?? 0);
+  }
+
+  // "Entró" no puede superar las veces que fue convocado (Telar cuenta
+  // partidos, no jornadas, y producía "jugó 47 de 46"). "Sin entrar" se
+  // deriva: convocado y no entró.
+  for (const s of statsPorAlumno.values()) {
+    s.partidosConMinutosPropia = Math.min(s.partidosConMinutosPropia, s.convocadoPropia);
+    s.partidosSinEntrar = Math.max(0, s.convocadoPropia - s.partidosConMinutosPropia);
+  }
+
   for (const r of asistencias) {
     const s = statsPorAlumno.get(r.alumno_id);
     if (!s) continue;
@@ -148,9 +175,9 @@ export default async function MinutajePage() {
     <div className="p-6">
       <h1 className="flex items-center gap-2 text-2xl font-bold text-neutral-900">📊 Distribución de minutos</h1>
       <p className="text-sm text-neutral-500">
-        Minutos jugados por alumno dentro de su categoría, para apoyar decisiones de convocatoria. Calculado en vivo desde
-        partidos, convocatorias y asistencia reales — citaciones a otra categoría se muestran aparte, nunca mezcladas en el
-        mismo porcentaje.
+        Minutos jugados por alumno dentro de su categoría, para apoyar decisiones de convocatoria. Suma el historial
+        importado de Telar (totales de la temporada) y los partidos registrados en TAKTIK en modo en vivo. Citaciones a
+        otra categoría se muestran aparte, nunca mezcladas en el mismo porcentaje.
       </p>
 
       <div className="mt-6 space-y-6">
