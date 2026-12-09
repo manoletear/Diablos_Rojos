@@ -82,7 +82,7 @@ export default async function AlumnosPage({
   const alertaMedica: Record<string, string> = {};
   if (ids.length > 0) {
     const [{ data: registros }, { data: fichas }] = await Promise.all([
-      supabase.from("registros_asistencia").select("alumno_id, estado").in("alumno_id", ids),
+      supabase.from("asistencia_efectiva").select("alumno_id, estado").in("alumno_id", ids),
       supabase.from("fichas_medicas").select("alumno_id, alergias, condiciones_medicas").in("alumno_id", ids),
     ]);
     for (const f of fichas ?? []) {

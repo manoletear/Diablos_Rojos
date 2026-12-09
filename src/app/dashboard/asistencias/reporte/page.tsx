@@ -37,10 +37,11 @@ export default async function ReporteAsistenciaPage() {
   const [{ data: categorias }, { data: alumnosRaw }, { data: sesiones }, asistenciasRaw] = await Promise.all([
     supabase.from("categorias").select("id, nombre").order("nombre"),
     supabase.from("alumnos").select("id, nombre, apellido, categoria_id").in("estado", ["matriculado", "en_prueba"]),
-    supabase.from("sesiones_entrenamiento").select("id, categoria_id, fecha").eq("temporada_id", temporada.id),
+    // Entrenamientos + partidos de lunes a viernes (vista 0066).
+    supabase.from("sesiones_asistencia").select("id, categoria_id, fecha").eq("temporada_id", temporada.id),
     // registros_asistencia puede superar 1000 filas en temporadas largas —
     // mismo riesgo de truncamiento silencioso de PostgREST visto en minutaje.
-    fetchTodasLasFilas(supabase, "registros_asistencia", "alumno_id, sesion_id, estado"),
+    fetchTodasLasFilas(supabase, "asistencia_efectiva", "alumno_id, sesion_id, estado"),
   ]);
 
   type Alumno = { id: string; nombre: string; apellido: string; categoria_id: string | null };

@@ -58,7 +58,7 @@ export default async function MisHijosPage() {
 
   const [{ data: asistencias }, { data: pagos }, { data: minutajes }] = await Promise.all([
     alumnoIds.length > 0
-      ? supabase.from("registros_asistencia").select("alumno_id, estado").in("alumno_id", alumnoIds)
+      ? supabase.from("asistencia_efectiva").select("alumno_id, estado").in("alumno_id", alumnoIds)
       : Promise.resolve({ data: [] }),
     alumnoIds.length > 0
       ? supabase.from("pagos").select("alumno_id, monto_total, monto_pagado, estado").in("alumno_id", alumnoIds).neq("estado", "pagado")

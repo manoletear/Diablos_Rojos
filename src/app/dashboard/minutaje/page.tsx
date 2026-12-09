@@ -39,7 +39,7 @@ export default async function MinutajePage() {
     );
   }
 
-  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, minutajesRaw, { data: sesiones }, { data: asistenciasRaw }, { data: telarRaw }] =
+  const [{ data: categorias }, { data: alumnosRaw }, { data: partidos }, convocatoriasRaw, minutajesRaw, { data: sesiones }, asistenciasRaw, { data: telarRaw }] =
     await Promise.all([
       supabase.from("categorias").select("id, nombre").order("nombre"),
       supabase.from("alumnos").select("id, nombre, apellido, categoria_id, estado").in("estado", ["matriculado", "en_prueba"]),
@@ -50,8 +50,9 @@ export default async function MinutajePage() {
       // partido), el mismo tipo de bug que se vino a arreglar.
       fetchTodasLasFilas(supabase, "convocatoria_jugadores", "alumno_id, convocatorias(partido_id)"),
       fetchTodasLasFilas<{ alumno_id: string; partido_id: string; minutos_jugados: number | null }>(supabase, "minutajes_partido", "alumno_id, partido_id, minutos_jugados"),
-      supabase.from("sesiones_entrenamiento").select("id").eq("temporada_id", temporada.id),
-      supabase.from("registros_asistencia").select("alumno_id, estado, sesion_id"),
+      supabase.from("sesiones_asistencia").select("id").eq("temporada_id", temporada.id),
+      // Ya pasa las 1000 filas: paginar.
+      fetchTodasLasFilas<{ alumno_id: string; estado: string; sesion_id: string }>(supabase, "asistencia_efectiva", "alumno_id, estado, sesion_id"),
       // Historial de Telar: los partidos importados de Telar no traen minutos
       // por partido, solo estos totales por alumno y temporada.
       supabase

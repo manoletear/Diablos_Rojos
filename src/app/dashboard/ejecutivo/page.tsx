@@ -40,8 +40,8 @@ export default async function DashboardEjecutivoPage({ searchParams }: { searchP
       "alumnos",
       "id, nombre, apellido, estado, beca_pct, beca_hasta, categorias(nombre)"
     ),
-    fetchTodasLasFilas<{ id: string; fecha: string }>(supabase, "sesiones_entrenamiento", "id, fecha"),
-    fetchTodasLasFilas<{ alumno_id: string; sesion_id: string; estado: string }>(supabase, "registros_asistencia", "alumno_id, sesion_id, estado"),
+    fetchTodasLasFilas<{ id: string; fecha: string }>(supabase, "sesiones_asistencia", "id, fecha"),
+    fetchTodasLasFilas<{ alumno_id: string; sesion_id: string; estado: string }>(supabase, "asistencia_efectiva", "alumno_id, sesion_id, estado"),
     supabase
       .from("partidos")
       .select("id", { count: "exact", head: true })

@@ -55,10 +55,10 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
   ] = await Promise.all([
     supabase.from("apoderado_alumno").select("relacion, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
     supabase
-      .from("registros_asistencia")
-      .select("estado, sesiones_entrenamiento(fecha, categorias(nombre))")
+      .from("asistencia_efectiva")
+      .select("estado, fecha, origen, detalle")
       .eq("alumno_id", id)
-      .order("sesion_id", { ascending: false })
+      .order("fecha", { ascending: false })
       .limit(10),
     supabase.from("pagos").select("id, tipo, periodo, descripcion, monto_total, monto_pagado, estado, fecha_vencimiento").eq("alumno_id", id).order("fecha_vencimiento", { ascending: false }),
     supabase
@@ -191,10 +191,9 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
             <div className="mt-3 space-y-1.5 text-sm">
               {asistencias && asistencias.length > 0 ? (
                 asistencias.map((r, i) => {
-                  const sesion = r.sesiones_entrenamiento as unknown as { fecha: string; categorias: { nombre: string } | null } | null;
                   return (
                     <div key={i} className="flex justify-between">
-                      <span className="text-neutral-600">{sesion?.fecha} · {sesion?.categorias?.nombre}</span>
+                      <span className="text-neutral-600">{r.fecha} · {r.origen === "partido" ? `Partido ${r.detalle}` : "Entrenamiento"}</span>
                       <span className="capitalize text-neutral-500">{r.estado}</span>
                     </div>
                   );

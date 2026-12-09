@@ -54,7 +54,7 @@ export async function ApoderadoHome({ userId }: { userId: string }) {
       ? supabase.from("partidos").select("id, rival, fecha_hora, categoria_id, categorias(nombre)").in("categoria_id", categoriaIds).gte("fecha_hora", new Date().toISOString()).order("fecha_hora", { ascending: true }).limit(5)
       : Promise.resolve({ data: [] }),
     alumnoIds.length > 0
-      ? supabase.from("registros_asistencia").select("alumno_id, estado, sesiones_entrenamiento(fecha)").in("alumno_id", alumnoIds).order("sesion_id", { ascending: false }).limit(10)
+      ? supabase.from("asistencia_efectiva").select("alumno_id, estado, fecha, origen, detalle").in("alumno_id", alumnoIds).order("fecha", { ascending: false }).limit(10)
       : Promise.resolve({ data: [] }),
     alumnoIds.length > 0
       ? supabase
@@ -175,7 +175,7 @@ export async function ApoderadoHome({ userId }: { userId: string }) {
           {asistenciaReciente && asistenciaReciente.length > 0 ? (
             asistenciaReciente.map((r, i) => {
               const alumno = hijos.find((h) => h.id === r.alumno_id);
-              const fecha = (r.sesiones_entrenamiento as unknown as { fecha: string } | null)?.fecha;
+              const fecha = r.origen === "partido" ? `${r.fecha} · partido ${r.detalle}` : r.fecha;
               return (
                 <div key={i} className="flex items-center justify-between text-sm">
                   <span className="text-neutral-700">{alumno?.nombre ?? "—"} — {fecha ?? "—"}</span>

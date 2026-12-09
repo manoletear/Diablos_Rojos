@@ -58,8 +58,8 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
     // Toda la historia (no solo las últimas 10): el % y la racha de
     // ausencias tienen que salir del total real, como "7 de 7" en Telar.
     supabase
-      .from("registros_asistencia")
-      .select("estado, sesiones_entrenamiento(fecha)")
+      .from("asistencia_efectiva")
+      .select("estado, fecha, origen, detalle")
       .eq("alumno_id", id),
     supabase
       .from("mediciones_antropometricas")
@@ -92,7 +92,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
   ]);
 
   const asistencias = (asistenciasRaw ?? [])
-    .map((r) => ({ estado: r.estado as string, fecha: (r.sesiones_entrenamiento as unknown as { fecha: string } | null)?.fecha ?? "" }))
+    .map((r) => ({ estado: r.estado as string, fecha: (r.fecha as string) ?? "", detalle: r.origen === "partido" ? (r.detalle as string) : null }))
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
   const presentes = asistencias.filter((r) => r.estado === "presente" || r.estado === "tardanza").length;
   const pctAsistencia = asistencias.length > 0 ? Math.round((presentes / asistencias.length) * 100) : null;
@@ -153,7 +153,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
           <div className="text-xs text-neutral-500">Asistencia</div>
           <div className="mt-1 text-2xl font-bold text-neutral-900">{pctAsistencia !== null ? `${pctAsistencia}%` : "—"}</div>
-          <div className="text-xs text-neutral-400">{presentes} de {asistencias.length} entrenamientos</div>
+          <div className="text-xs text-neutral-400">{presentes} de {asistencias.length} sesiones</div>
         </div>
         <div className="rounded-xl border border-neutral-200 bg-white p-4">
           <div className="text-xs text-neutral-500">Partidos</div>
@@ -255,7 +255,7 @@ export default async function PerfilAlumnoPage({ params }: { params: Promise<{ i
               {asistencias.length > 0 ? (
                 asistencias.slice(0, 10).map((r, i) => (
                   <div key={i} className="flex justify-between">
-                    <span className="text-neutral-600">{r.fecha || "—"}</span>
+                    <span className="text-neutral-600">{r.fecha || "—"}{r.detalle ? ` · partido ${r.detalle}` : ""}</span>
                     <span className={`capitalize ${r.estado === "ausente" ? "text-error" : "text-neutral-500"}`}>{r.estado}</span>
                   </div>
                 ))
