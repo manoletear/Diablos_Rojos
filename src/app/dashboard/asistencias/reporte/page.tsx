@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchTodasLasFilas } from "@/lib/supabase/paginar";
+import { guardarDiasEntrenamiento } from "../actions";
+
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
 // Hasta esta sesión no existía ningún reporte de asistencia — /dashboard/asistencias
 // solo permite tomar asistencia de un día puntual, sin vista agregada para que el
@@ -34,7 +37,7 @@ export default async function ReporteAsistenciaPage() {
     );
   }
 
-  const [{ data: categorias }, { data: alumnosRaw }, { data: sesiones }, asistenciasRaw] = await Promise.all([
+  const [{ data: categorias }, { data: alumnosRaw }, { data: sesiones }, asistenciasRaw, { data: configAsistencia }] = await Promise.all([
     supabase.from("categorias").select("id, nombre").order("nombre"),
     supabase.from("alumnos").select("id, nombre, apellido, categoria_id").in("estado", ["matriculado", "en_prueba"]),
     // Entrenamientos + partidos de lunes a viernes (vista 0066).
@@ -42,7 +45,9 @@ export default async function ReporteAsistenciaPage() {
     // registros_asistencia puede superar 1000 filas en temporadas largas —
     // mismo riesgo de truncamiento silencioso de PostgREST visto en minutaje.
     fetchTodasLasFilas(supabase, "asistencia_efectiva", "alumno_id, sesion_id, estado"),
+    supabase.from("configuracion_asistencia").select("dias_entrenamiento").eq("id", 1).maybeSingle(),
   ]);
+  const diasEntrenamiento = (configAsistencia?.dias_entrenamiento ?? []) as number[];
 
   type Alumno = { id: string; nombre: string; apellido: string; categoria_id: string | null };
   const alumnos = (alumnosRaw ?? []) as Alumno[];
@@ -128,6 +133,25 @@ export default async function ReporteAsistenciaPage() {
         Asistencia a entrenamientos de la temporada {temporada.nombre}, por alumno y por categoría. Ordenado del peor % de
         asistencia al mejor, para detectar inasistencia crónica.
       </p>
+
+      <form action={guardarDiasEntrenamiento} className="mt-4 rounded-xl border border-neutral-200 bg-white p-4 text-sm">
+        <div className="font-medium text-neutral-900">Días de entrenamiento</div>
+        <p className="mt-0.5 text-xs text-neutral-500">
+          Además de los entrenamientos con lista, un partido cuenta como asistencia solo si se juega uno de estos días
+          (convocado que confirmó = presente; rechazó = justificada). Los partidos de otros días no cuentan.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {DIAS.map((nombre, i) => (
+            <label key={nombre} className="flex items-center gap-1.5 text-neutral-700">
+              <input type="checkbox" name="dia" value={i + 1} defaultChecked={diasEntrenamiento.includes(i + 1)} />
+              {nombre}
+            </label>
+          ))}
+          <button type="submit" className="rounded-md bg-dr-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
+            Guardar
+          </button>
+        </div>
+      </form>
 
       {enRiesgo.length > 0 && (
         <div className="mt-6 rounded-xl border border-warning bg-warning-bg p-5">
