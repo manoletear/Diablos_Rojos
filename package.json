@@ -6,7 +6,8 @@
     "dev": "cross-env NODE_EXTRA_CA_CERTS=\"C:\\ProgramData\\Avast Software\\Avast\\wscert.pem\" next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "importar:telar": "node scripts/import-telar-api.js"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.19",
@@ -32,6 +33,7 @@
     "cross-env": "^10.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.0",
+    "pg": "^8.23.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
