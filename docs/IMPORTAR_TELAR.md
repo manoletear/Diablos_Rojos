@@ -5,10 +5,12 @@ partidos, convocatorias, minutos por jugador, pagos/abonos y asistencia.
 
 ## 1. Exportar desde Telar
 
-1. Iniciar sesión en Telar (sistemadeportivo.cl) con una cuenta **director**.
-2. Pedirle a Claude: "exporta Telar a zip". Desde la pestaña con sesión abierta
-   recorre la API de Telar (solo lectura) y descarga
-   `telar_export_diablos_rojos_<fecha>.zip` con 6 archivos:
+1. Iniciar sesión en Telar (https://www.sistemadeportivo.cl) con una cuenta **director**.
+2. Abrir la consola del navegador (F12 → Console), pegar completo
+   `scripts/telar-export-browser.js` y presionar Enter. (O pedirle a Claude
+   "sincroniza Telar": ejecuta lo mismo en la pestaña con sesión abierta.)
+3. Esperar 3-5 minutos. Solo lee la API de Telar, no modifica nada. Al
+   terminar descarga `telar_export_diablos_rojos_<fecha>.zip` con 6 archivos:
 
 | Archivo | Contenido |
 |---|---|
@@ -37,6 +39,12 @@ Si la simulación se ve bien:
 ```
 npm run importar:telar -- "C:\Users\ManuelAravena\Downloads\telar_export_diablos_rojos_2026-12-11.zip" --aplicar
 ```
+
+## Frecuencia
+
+Mientras Telar siga en uso diario, TAKTIK es una foto del último export.
+Repetir export + import cuando se necesite (sugerido: semanal). Es seguro
+repetirlo: actualiza, no duplica. Respaldo previo recomendado de las tablas.
 
 ## Qué hace (y qué no)
 
