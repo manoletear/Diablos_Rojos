@@ -12,7 +12,14 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Artefactos de `netlify build` local (no versionados).
+    ".netlify/**",
   ]),
+  // scripts/ son utilidades Node en CommonJS (se corren con `node script.js`).
+  {
+    files: ["scripts/**/*.js"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
 ]);
 
 export default eslintConfig;
