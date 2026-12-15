@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ITEMS = [
+const STAFF_ITEMS = [
   { label: "Inicio", href: "/dashboard", icon: "🏠" },
   { label: "Alumnos", href: "/dashboard/alumnos", icon: "👥" },
   { label: "Asistencia", href: "/dashboard/asistencias", icon: "✅" },
@@ -11,12 +11,24 @@ const ITEMS = [
   { label: "Más", href: "/dashboard/mas", icon: "☰" },
 ];
 
-export function BottomNav() {
+const APODERADO_ITEMS = [
+  { label: "Inicio", href: "/dashboard", icon: "🏠" },
+  { label: "Mis Hijos", href: "/dashboard/mis-hijos", icon: "👨‍👩‍👧" },
+  { label: "Pagos", href: "/dashboard/finanzas", icon: "💲" },
+  { label: "Calendario", href: "/dashboard/calendario", icon: "📅" },
+  { label: "Más", href: "/dashboard/mas", icon: "☰" },
+];
+
+export function BottomNav({ rol }: { rol?: "director" | "admin" | "entrenador" | "apoderado" }) {
   const pathname = usePathname();
+  const items = rol === "apoderado" ? APODERADO_ITEMS : STAFF_ITEMS;
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-neutral-200 bg-white md:hidden">
-      {ITEMS.map((item) => {
-        const active = pathname === item.href;
+      {items.map((item) => {
+        const active =
+          item.href === "/dashboard"
+            ? pathname === "/dashboard"
+            : pathname.startsWith(item.href);
         return (
           <Link
             key={item.href}

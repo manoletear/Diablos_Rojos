@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetaRelacion } from "@/lib/relacion";
-import { conceptoPago, estadoEfectivo } from "@/lib/pagos";
+import { conceptoPago, estadoEfectivo, money, saldoPago } from "@/lib/pagos";
 import { MedicionFila } from "@/components/medicion-fila";
 import { COLUMNAS_MEDICION, type Medicion } from "@/lib/antropometria";
+import { datoMedicoReal } from "@/lib/ficha-medica";
+import { ConfirmarConvocatoria } from "@/components/confirmar-convocatoria";
 
 function edad(fechaNacimiento: string | null) {
   if (!fechaNacimiento) return null;
@@ -16,9 +18,23 @@ function edad(fechaNacimiento: string | null) {
   return e;
 }
 
-function money(n: number) {
-  return new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(n);
+const TZ = "America/Santiago";
+
+// Fechas YYYY-MM-DD de la BD → "07-06-2016" sin pasar por Date (evita desfase UTC).
+function fechaCorta(iso: string | null) {
+  if (!iso) return "—";
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}-${m}-${y}`;
 }
+
+const ESTADO_PAGO_LABEL: Record<string, string> = {
+  pendiente: "Pendiente",
+  parcial: "Parcial",
+  por_comprobar: "Por comprobar",
+  pagado: "Pagado",
+  vencido: "Vencido",
+  becado: "Becado",
+};
 
 const ESTADO_PAGO_STYLE: Record<string, string> = {
   pendiente: "bg-warning-bg text-warning",
@@ -52,6 +68,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
     { data: matriculasSede },
     { data: evaluaciones },
     { data: mediciones },
+    { data: fichaMedica },
   ] = await Promise.all([
     supabase.from("apoderado_alumno").select("relacion, es_principal, apoderados(nombre, telefono, email)").eq("alumno_id", id),
     supabase
@@ -63,7 +80,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
     supabase.from("pagos").select("id, tipo, periodo, descripcion, monto_total, monto_pagado, estado, fecha_vencimiento").eq("alumno_id", id).order("fecha_vencimiento", { ascending: false }),
     supabase
       .from("convocatoria_jugadores")
-      .select("convocatoria_id, estado, convocatorias(partidos(rival, fecha_hora))")
+      .select("convocatoria_id, estado, convocatorias(id, partidos(rival, fecha_hora))")
       .eq("alumno_id", id),
     supabase.from("matriculas_categoria").select("estado, created_at, categorias(nombre)").eq("alumno_id", id),
     supabase.from("matriculas_sede").select("estado, fecha_inicio, fecha_fin, sedes(nombre)").eq("alumno_id", id),
@@ -79,11 +96,15 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
       .eq("alumno_id", id)
       .order("fecha_medicion", { ascending: false })
       .limit(10),
+    supabase.from("fichas_medicas").select("grupo_sanguineo, condiciones_medicas, alergias, seguro_escolar, nombre_seguro").eq("alumno_id", id).maybeSingle(),
   ]);
 
   const presentes = (asistencias ?? []).filter((r) => r.estado === "presente" || r.estado === "tardanza").length;
   const pctAsistencia = (asistencias ?? []).length > 0 ? Math.round((presentes / (asistencias ?? []).length) * 100) : null;
-  const pendientePorPagar = (pagos ?? []).reduce((acc, p) => (p.estado !== "pagado" ? acc + (Number(p.monto_total) - Number(p.monto_pagado)) : acc), 0);
+  // Pendiente = todo lo que no está pagado ni becado (cuota $0), incluido vencido y parcial.
+  const pagosPendientes = (pagos ?? []).filter((p) => !["pagado", "becado"].includes(estadoEfectivo(p)));
+  const pagosCerrados = (pagos ?? []).filter((p) => ["pagado", "becado"].includes(estadoEfectivo(p)));
+  const pendientePorPagar = pagosPendientes.reduce((acc, p) => acc + saldoPago(p), 0);
 
   // convocatoria_id es un uuid random — ordenar por el id no sirve para
   // "más reciente". Ordenamos acá por fecha real del partido.
@@ -121,7 +142,7 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
           <div className="font-semibold text-neutral-900">Información Personal</div>
           <div className="mt-3 space-y-1.5 text-sm">
             <div className="flex justify-between"><span className="text-neutral-500">Edad</span><span>{edad(alumno.fecha_nacimiento) ?? "—"} años</span></div>
-            <div className="flex justify-between"><span className="text-neutral-500">Fecha de nacimiento</span><span>{alumno.fecha_nacimiento ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-500">Fecha de nacimiento</span><span>{fechaCorta(alumno.fecha_nacimiento)}</span></div>
             <div className="flex justify-between"><span className="text-neutral-500">Estado</span><span className="capitalize">{alumno.estado.replace("_", " ")}</span></div>
           </div>
 
@@ -146,6 +167,19 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
             })}
           </div>
 
+          <div className="mt-4 border-t border-neutral-100 pt-4 font-semibold text-neutral-900">Ficha Médica</div>
+          <div className="mt-3 space-y-1.5 text-sm">
+            <div className="flex justify-between"><span className="text-neutral-500">Grupo sanguíneo</span><span>{fichaMedica?.grupo_sanguineo ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-500">Seguro escolar</span><span>{fichaMedica?.seguro_escolar ? (fichaMedica.nombre_seguro ?? "Sí") : "No"}</span></div>
+            {datoMedicoReal(fichaMedica?.condiciones_medicas) && (
+              <div><span className="text-neutral-500">Condiciones:</span> <span className="text-error">{datoMedicoReal(fichaMedica?.condiciones_medicas)}</span></div>
+            )}
+            {datoMedicoReal(fichaMedica?.alergias) && (
+              <div><span className="text-neutral-500">Alergias:</span> <span className="text-error">{datoMedicoReal(fichaMedica?.alergias)}</span></div>
+            )}
+            {!fichaMedica && <div className="text-neutral-400">Sin ficha médica registrada.</div>}
+          </div>
+
           <div className="mt-4 border-t border-neutral-100 pt-4 font-semibold text-neutral-900">Matrículas</div>
           <div className="mt-3 space-y-1.5 text-sm">
             {(matriculasCategoria ?? []).map((m, i) => (
@@ -168,22 +202,50 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
 
         <div className="space-y-4">
           <div className="rounded-xl border border-neutral-200 bg-white p-5">
-            <div className="font-semibold text-neutral-900">Historial de Pagos</div>
+            <div className="font-semibold text-neutral-900">Pagos pendientes</div>
             <div className="mt-3 space-y-1.5">
-              {pagos && pagos.length > 0 ? (
-                pagos.map((p) => (
-                  <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-2 text-sm hover:bg-neutral-100">
-                    <span>{conceptoPago(p)}</span>
-                    <span className="flex items-center gap-2">
-                      {money(Number(p.monto_total))}
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[estadoEfectivo(p)]}`}>{estadoEfectivo(p)}</span>
-                    </span>
-                  </Link>
-                ))
+              {pagosPendientes.length > 0 ? (
+                pagosPendientes.map((p) => {
+                  const est = estadoEfectivo(p);
+                  return (
+                    <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-3 py-2 text-sm hover:bg-neutral-100">
+                      <span>
+                        {conceptoPago(p)}
+                        {p.fecha_vencimiento && <span className="block text-xs text-neutral-400">Vence {fechaCorta(p.fecha_vencimiento)}</span>}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-right">
+                        <span>
+                          {money(saldoPago(p))}
+                          {Number(p.monto_pagado) > 0 && <span className="block text-xs text-neutral-400">de {money(Number(p.monto_total))}</span>}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[est] ?? ""}`}>{ESTADO_PAGO_LABEL[est] ?? est}</span>
+                      </span>
+                    </Link>
+                  );
+                })
               ) : (
-                <div className="text-sm text-neutral-400">Sin pagos registrados.</div>
+                <div className="text-sm text-success">Sin pagos pendientes.</div>
               )}
             </div>
+
+            <details className="mt-4 border-t border-neutral-100 pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-neutral-700">Pagados y becados ({pagosCerrados.length})</summary>
+              <div className="mt-2 space-y-1.5">
+                {pagosCerrados.map((p) => {
+                  const est = estadoEfectivo(p);
+                  return (
+                    <Link key={p.id} href={`/dashboard/finanzas/${p.id}`} className="flex items-center justify-between gap-2 rounded-md bg-neutral-50 px-3 py-2 text-sm hover:bg-neutral-100">
+                      <span>{conceptoPago(p)}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {money(Number(p.monto_total))}
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_PAGO_STYLE[est] ?? ""}`}>{ESTADO_PAGO_LABEL[est] ?? est}</span>
+                      </span>
+                    </Link>
+                  );
+                })}
+                {pagosCerrados.length === 0 && <div className="text-sm text-neutral-400">Sin pagos registrados.</div>}
+              </div>
+            </details>
           </div>
 
           <div className="rounded-xl border border-neutral-200 bg-white p-5">
@@ -191,10 +253,24 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
             <div className="mt-3 space-y-1.5 text-sm">
               {asistencias && asistencias.length > 0 ? (
                 asistencias.map((r, i) => {
+                  const ASIST_STYLE: Record<string, string> = {
+                    presente: "bg-success-bg text-success",
+                    tardanza: "bg-warning-bg text-warning",
+                    ausente: "bg-error-bg text-error",
+                    justificada: "bg-info-bg text-info",
+                  };
+                  const ASIST_LABEL: Record<string, string> = {
+                    presente: "Presente",
+                    tardanza: "Tardanza",
+                    ausente: "Ausente",
+                    justificada: "Justificada",
+                  };
                   return (
-                    <div key={i} className="flex justify-between">
-                      <span className="text-neutral-600">{r.fecha} · {r.origen === "partido" ? `Partido ${r.detalle}` : "Entrenamiento"}</span>
-                      <span className="capitalize text-neutral-500">{r.estado}</span>
+                    <div key={i} className="flex items-center justify-between rounded-md bg-neutral-50 px-3 py-1.5">
+                      <span className="text-neutral-600">{r.fecha} · {r.origen === "partido" ? `Partido ${r.detalle ?? ""}` : "Entrenamiento"}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ASIST_STYLE[r.estado] ?? "bg-neutral-100 text-neutral-500"}`}>
+                        {ASIST_LABEL[r.estado] ?? r.estado}
+                      </span>
                     </div>
                   );
                 })
@@ -206,17 +282,40 @@ export default async function PerfilHijoPage({ params }: { params: Promise<{ id:
 
           <div className="rounded-xl border border-neutral-200 bg-white p-5">
             <div className="font-semibold text-neutral-900">Convocatorias a Partidos</div>
-            <div className="mt-3 space-y-1.5 text-sm">
+            <div className="mt-3 space-y-2 text-sm">
               {convocatoriasOrdenadas.length > 0 ? (
                 convocatoriasOrdenadas.map((c, i) => {
-                  const partido = (c.convocatorias as unknown as { partidos: { rival: string; fecha_hora: string } | null } | null)?.partidos;
+                  const conv = c.convocatorias as unknown as { id: string; partidos: { rival: string; fecha_hora: string } | null } | null;
+                  const partido = conv?.partidos;
                   if (!partido) return null;
+                  const yaPaso = new Date(partido.fecha_hora) <= new Date();
+                  const ESTADO_CONV_STYLE: Record<string, string> = {
+                    pendiente: "bg-warning-bg text-warning",
+                    confirmada: "bg-success-bg text-success",
+                    rechazada: "bg-error-bg text-error",
+                  };
+                  const ESTADO_CONV_LABEL: Record<string, string> = {
+                    pendiente: "Pendiente",
+                    confirmada: "Confirmado",
+                    rechazada: "No va",
+                  };
                   return (
-                    <div key={i} className="flex justify-between">
-                      <Link href={`/dashboard/convocatoria/${c.convocatoria_id}`} className="text-neutral-600 hover:underline">
-                        vs {partido.rival} · {new Date(partido.fecha_hora).toLocaleDateString("es-CL")}
-                      </Link>
-                      <span className="capitalize text-neutral-500">{c.estado}</span>
+                    <div key={i} className={`rounded-md px-3 py-2 ${c.estado === "pendiente" && !yaPaso ? "border border-warning bg-warning-bg/30" : "bg-neutral-50"}`}>
+                      <div className="flex items-center justify-between">
+                        <Link href={`/dashboard/convocatoria/${c.convocatoria_id}`} className="text-neutral-700 hover:underline">
+                          vs {partido.rival} · {new Date(partido.fecha_hora).toLocaleDateString("es-CL", { day: "2-digit", month: "short", timeZone: TZ })}
+                          {" · "}
+                          {new Date(partido.fecha_hora).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", timeZone: TZ })}
+                        </Link>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTADO_CONV_STYLE[c.estado] ?? ""}`}>
+                          {ESTADO_CONV_LABEL[c.estado] ?? c.estado}
+                        </span>
+                      </div>
+                      {c.estado === "pendiente" && !yaPaso && (
+                        <div className="mt-2">
+                          <ConfirmarConvocatoria convocatoriaId={c.convocatoria_id} alumnoId={id} />
+                        </div>
+                      )}
                     </div>
                   );
                 })

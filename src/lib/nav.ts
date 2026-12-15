@@ -43,6 +43,7 @@ export const NAV: (NavItem | NavGroup)[] = [
     label: "Mi Familia",
     items: [
       { label: "Mis Hijos", href: "/dashboard/mis-hijos", roles: ["apoderado"] },
+      { label: "Tienda", href: "/dashboard/mis-hijos/tienda", roles: ["apoderado"] },
     ],
   },
   {
