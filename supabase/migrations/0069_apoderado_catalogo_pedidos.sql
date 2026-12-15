@@ -71,3 +71,5 @@ $$;
 
 revoke all on function crear_pedido_catalogo(uuid, uuid, int) from public;
 grant execute on function crear_pedido_catalogo(uuid, uuid, int) to authenticated;
+-- Supabase da EXECUTE a anon por defecto en funciones nuevas; revoke from public no lo quita.
+revoke execute on function crear_pedido_catalogo(uuid, uuid, int) from anon;
