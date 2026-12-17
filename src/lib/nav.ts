@@ -43,6 +43,7 @@ export const NAV: (NavItem | NavGroup)[] = [
     label: "Mi Familia",
     items: [
       { label: "Mis Hijos", href: "/dashboard/mis-hijos", roles: ["apoderado"] },
+      { label: "Tienda", href: "/dashboard/mis-hijos/tienda", roles: ["apoderado"] },
     ],
   },
   {
@@ -50,6 +51,7 @@ export const NAV: (NavItem | NavGroup)[] = [
     items: [
       { label: "Pagos", href: "/dashboard/finanzas", roles: ["director", "admin", "apoderado"] },
       { label: "Uniformes", href: "/dashboard/finanzas/uniformes", roles: ["director", "admin", "apoderado"] },
+      { label: "Catálogo y pedidos", href: "/dashboard/finanzas/catalogo", roles: ["director", "admin"] },
       { label: "Flujo de Caja", href: "/dashboard/flujo-caja", roles: ["director", "admin"] },
     ],
   },

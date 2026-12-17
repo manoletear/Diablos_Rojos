@@ -25,6 +25,11 @@ const ESTADO_LABEL: Record<string, string> = {
 
 export default async function UniformesPage() {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user?.id ?? "").maybeSingle();
+  const esStaff = perfil?.rol === "director" || perfil?.rol === "admin";
 
   const { data: pedidos, error } = await supabase
     .from("uniforme_pedidos")
@@ -38,9 +43,11 @@ export default async function UniformesPage() {
           <h1 className="text-2xl font-bold text-neutral-900">Uniformes</h1>
           <p className="text-sm text-neutral-500">Pedidos de camiseta oficial por alumno</p>
         </div>
-        <Link href="/dashboard/finanzas/uniformes/nuevo" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
-          + Nuevo Pedido
-        </Link>
+        {esStaff && (
+          <Link href="/dashboard/finanzas/uniformes/nuevo" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">
+            + Nuevo Pedido
+          </Link>
+        )}
       </div>
 
       {error && <div className="mt-4 rounded-md bg-error-bg px-3 py-2 text-sm text-error">{error.message}</div>}

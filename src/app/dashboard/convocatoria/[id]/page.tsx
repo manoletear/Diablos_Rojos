@@ -79,8 +79,8 @@ export default async function ConvocatoriaEquipoPage({ params }: { params: Promi
         {partido.categorias?.nombre} vs {partido.rival}
       </h1>
       <p className="text-sm text-neutral-500">
-        {new Date(partido.fecha_hora).toLocaleDateString("es-CL")} ·{" "}
-        {new Date(partido.fecha_hora).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}
+        {new Date(partido.fecha_hora).toLocaleDateString("es-CL", { timeZone: "America/Santiago" })} ·{" "}
+        {new Date(partido.fecha_hora).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" })}
       </p>
 
       {yaPaso && (
